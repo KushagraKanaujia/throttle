@@ -1,4 +1,4 @@
-name: Share your results
+name: Share a GPU server check
 description: Share a `throttle check` result (made with `throttle check --share`)
 title: "[Results]: "
 labels: ["results"]

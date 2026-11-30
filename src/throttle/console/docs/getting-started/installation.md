@@ -4,20 +4,20 @@
 
 Throttle needs **Python 3.11 or newer**. The command is `throttle`.
 
-Install v0.8.0 from PyPI. Pin the version so what you install never changes under you.
+Install v0.8.1 from PyPI. Pin the version so what you install never changes under you.
 
 ```bash pip
-python3 -m pip install "throttle-pro==0.8.0"
+python3 -m pip install "throttle-pro==0.8.1"
 throttle demo
 ```
 
 ```bash pipx
-pipx install "throttle-pro==0.8.0"
+pipx install "throttle-pro==0.8.1"
 throttle --version
 ```
 
 ```bash uv
-uvx --from "throttle-pro==0.8.0" throttle scan .
+uvx --from "throttle-pro==0.8.1" throttle scan .
 ```
 
 On a Mac the built-in `python3` is 3.9. There pip says `No matching distribution found for throttle-pro`: your Python is too old, the package is there. `uvx` (from [uv](https://docs.astral.sh/uv/)) fetches a recent Python by itself, so it works without installing one.
@@ -27,7 +27,7 @@ That gives you the whole loop (`capture`, `workloads`, `shadow`, `eval`, `report
 To install straight from the source you can read, use the release tag:
 
 ```bash
-pip install "git+https://github.com/KushagraKanaujia/throttle@v0.8.0"
+pip install "git+https://github.com/KushagraKanaujia/throttle@v0.8.1"
 ```
 
 
@@ -35,7 +35,7 @@ pip install "git+https://github.com/KushagraKanaujia/throttle@v0.8.0"
 
 | Extra | Install | What it adds |
 | --- | --- | --- |
-| `embeddings` | `pip install "throttle-pro[embeddings]==0.8.0"` | `throttle workloads --embed` (similarity clusters) and the opt-in semantic tier of the caching proxy. |
+| `embeddings` | `pip install "throttle-pro[embeddings]==0.8.1"` | `throttle workloads --embed` (similarity clusters) and the opt-in semantic tier of the caching proxy. |
 
 ## Check your setup
 

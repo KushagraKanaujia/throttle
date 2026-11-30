@@ -39,7 +39,7 @@ MI300X with vLLM, [raw data](validation/hotaisle-mi300x-20261001/)):
 ## Try it in a minute
 
 ```sh
-pip install "throttle-pro==0.8.0"
+pip install "throttle-pro==0.8.1"
 throttle scan .
 throttle demo
 ```
@@ -52,7 +52,7 @@ Python is too old, not that the package is missing. With
 a recent Python on its own:
 
 ```sh
-uvx --from "throttle-pro==0.8.0" throttle scan .
+uvx --from "throttle-pro==0.8.1" throttle scan .
 ```
 
 `throttle scan .` reads the code in the current
@@ -76,6 +76,10 @@ workloads, shadow, eval and report. It needs no API key, no GPU and no
 network. It writes `throttle-demo/report.html`. Every number in it is
 labelled DEMO, because none of it is a measurement of a real company or a
 real model.
+
+Tried it on your own app? [Try it on your app and share what you found](docs/TRY_ON_YOUR_APP.md)
+says what is safe to share and how. Honest "keep the old model" results
+are welcome too.
 
 Already serving your own model? `throttle check --url http://your-server:8000
 --model <name> --total-hourly-price <usd>` measures what it really costs per
@@ -162,7 +166,7 @@ with the date each price was checked and the page it came from. `--prices
 FILE` adds or replaces prices; those are labelled ASSUMED. The monthly figure
 scales the capture window to 30 days and is refused for a window shorter than
 a day. `--embed` also splits each kind into clusters by prompt similarity
-(needs `pip install "throttle-pro[embeddings]==0.8.0"`).
+(needs `pip install "throttle-pro[embeddings]==0.8.1"`).
 
 ### 3. Shadow
 
