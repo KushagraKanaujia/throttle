@@ -1,0 +1,87 @@
+name: Share a model-change result
+description: Share what `throttle scan` or `throttle eval` / `throttle report` found on your app
+title: "[Result]: "
+labels: ["results"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for running Throttle. Any honest result helps, including
+        "keep the old model" and "no winner".
+
+        This issue is public. Paste only `throttle scan` output or the
+        report (`report.json` / `report.html` text). Never paste files from
+        `~/.throttle/own/capture`, `shadow` or `evals`: they hold your real
+        prompts and answers. See docs/TRY_ON_YOUR_APP.md.
+
+  - type: dropdown
+    id: level
+    attributes:
+      label: What did you run?
+      options:
+        - throttle scan (code only)
+        - capture, shadow, eval and report (my own traffic)
+        - throttle demo (made-up data, feedback only)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Throttle version
+      description: Output of `throttle --version`
+      placeholder: 0.8.1
+    validations:
+      required: true
+
+  - type: input
+    id: models
+    attributes:
+      label: Old model and new model
+      placeholder: gpt-4.1-mini -> gpt-6-luna
+    validations:
+      required: false
+
+  - type: input
+    id: job
+    attributes:
+      label: Job type
+      description: What the calls do, in a few words
+      placeholder: classify bank transactions into categories
+    validations:
+      required: false
+
+  - type: input
+    id: verdict
+    attributes:
+      label: Verdict
+      description: From the report, e.g. MOVE, KEEP ON API, NEEDS FINETUNE, NEEDS MORE DATA. For a scan, write "scan".
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Paste the scan output or the report summary. Remove anything you don't want public.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: What did you learn?
+      description: Was it right? What surprised you? What was hard to set up? What would you change?
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: May we use this?
+      description: Leave all unticked and we will only read it.
+      options:
+        - label: You may quote what I wrote here, word for word, with a link to this issue.
+        - label: You may name me (my GitHub handle) when you quote it.
+        - label: You may name my company or project. (We will still ask again before a blog post goes out.)

@@ -5,10 +5,10 @@
 ## 1. Install
 
 ```bash
-pip install "throttle-pro==0.8.0"
+pip install "throttle-pro==0.8.1"
 ```
 
-This pins v0.8.0. To install from the source tag instead, see Installation.
+This pins v0.8.1. To install from the source tag instead, see Installation.
 
 ## 2. Scan your code
 
