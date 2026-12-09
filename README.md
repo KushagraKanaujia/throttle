@@ -453,7 +453,23 @@ Coming in v0.9.0.
 ### Tool call health check
 
 <!-- F3:start -->
-Coming in v0.9.0.
+Check that a model does tool calling right before you compare it. A
+self-hosted server can chat fine and still break every agent call: a missing
+flag, the wrong tool call parser, a model template with no tools section.
+
+```bash
+throttle toolcheck --target vllm --url http://gpu-box:8000/v1 --model Qwen/Qwen2.5-7B-Instruct
+```
+
+It sends 9 fixed requests (one call, forced and disabled `tool_choice`,
+parallel calls, nested arguments, no tool needed, a tool result turn,
+streaming). It checks each answer and prints a fix for your stack, like
+`start vLLM with --enable-auto-tool-choice --tool-call-parser hermes`. Works
+for `openai`, `anthropic`, `vllm`, `sglang`, `ollama` and `lmdeploy`. Exit 0
+healthy, 7 problems found, 2 could not test. Add `--json` for a script.
+
+`throttle shadow --toolcheck` runs it first and skips tool-using requests on
+a failing candidate. Off by default. Details: [docs/toolcheck.md](docs/toolcheck.md).
 <!-- F3:end -->
 
 ### Drift watch
