@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+import stat
+from datetime import datetime
 from typing import Any, Callable
 
 import httpx
@@ -885,3 +888,99 @@ def test_shadow_toolcheck_unreachable_exits_2(tmp_path, capsys):
     args = _shadow_args(tmp_path, URLS["vllm"], "--toolcheck")
     assert sh.handle(args, transport=httpx.MockTransport(handler)) == 2
     assert list(r.iter_shadow("cand", tmp_path)) == []
+
+
+# ---------------------------------------------------------------------------
+# Saving results (default on; --out, --no-save)
+# ---------------------------------------------------------------------------
+
+
+def _saved(root):
+    folder = root / "results" / "toolcheck"
+    return sorted(folder.glob("*.json")) if folder.is_dir() else []
+
+
+@pytest.mark.parametrize("target", stacks.TARGETS)
+def test_cli_saves_one_result_by_default(tmp_path, capsys, target):
+    args = _cli("--target", target, "--url", URLS[target], "--model", "org/m-1", "--dir", str(tmp_path))
+    assert th.handle(args, transport=fake(target)) == 0
+    files = _saved(tmp_path)
+    assert len(files) == 1
+    assert re.fullmatch(r"\d{8}T\d{6}Z-[A-Za-z0-9._-]+\.json", files[0].name)
+    doc = json.loads(files[0].read_text())
+    assert doc["schema"] == "throttle.own.toolcheck/1" and doc["target"] == target and doc["ok"] is True
+    datetime.fromisoformat(doc["ts"].replace("Z", "+00:00"))
+    assert doc["ts"].endswith("Z")
+    assert stat.S_IMODE(files[0].stat().st_mode) == 0o600
+    err = capsys.readouterr().err
+    assert f"saved: {files[0]}" in err
+
+
+def test_cli_saves_failing_result_too(tmp_path, capsys):
+    args = _cli("--target", "vllm", "--url", URLS["vllm"], "--model", "m", "--dir", str(tmp_path))
+    assert th.handle(args, transport=fake("vllm", _leak)) == 7
+    doc = json.loads(_saved(tmp_path)[0].read_text())
+    assert doc["ok"] is False and doc["problems"]
+
+
+def test_cli_saves_under_throttle_own_dir_by_default(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("THROTTLE_OWN_DIR", str(tmp_path))
+    args = _cli("--target", "ollama", "--url", URLS["ollama"], "--model", "m")
+    assert th.handle(args, transport=fake("ollama")) == 0
+    assert len(_saved(tmp_path)) == 1
+
+
+def test_cli_json_stdout_is_pure_and_unchanged(tmp_path, capsys):
+    args = _cli("--target", "sglang", "--url", URLS["sglang"], "--model", "m", "--json", "--dir", str(tmp_path))
+    assert th.handle(args, transport=fake("sglang")) == 0
+    captured = capsys.readouterr()
+    doc = json.loads(captured.out)
+    assert "ts" not in doc and doc["schema"] == "throttle.own.toolcheck/1"
+    assert "saved:" in captured.err and "saved:" not in captured.out
+    saved = json.loads(_saved(tmp_path)[0].read_text())
+    saved.pop("ts")
+    for d in (doc, saved):
+        for case in d["cases"]:
+            case.pop("latency_ms")
+    assert saved == doc
+
+
+def test_cli_out_writes_there_instead(tmp_path, capsys):
+    out = tmp_path / "elsewhere" / "check.json"
+    args = _cli("--target", "lmdeploy", "--url", URLS["lmdeploy"], "--model", "m",
+                "--dir", str(tmp_path / "root"), "--out", str(out))
+    assert th.handle(args, transport=fake("lmdeploy")) == 0
+    assert json.loads(out.read_text())["schema"] == "throttle.own.toolcheck/1"
+    assert "ts" in json.loads(out.read_text())
+    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert _saved(tmp_path / "root") == []
+    assert f"saved: {out}" in capsys.readouterr().err
+
+
+def test_cli_no_save(tmp_path, capsys):
+    args = _cli("--target", "vllm", "--url", URLS["vllm"], "--model", "m", "--dir", str(tmp_path), "--no-save")
+    assert th.handle(args, transport=fake("vllm")) == 0
+    assert _saved(tmp_path) == [] and not (tmp_path / "results").exists()
+    assert "saved:" not in capsys.readouterr().err
+
+
+def test_usage_error_saves_nothing(tmp_path, capsys):
+    args = _cli("--target", "vllm", "--url", URLS["vllm"], "--model", "m", "--dir", str(tmp_path), "--cases", "bogus")
+    assert th.handle(args, transport=fake("vllm")) == 2
+    assert _saved(tmp_path) == []
+
+
+def test_two_runs_save_two_files(tmp_path, capsys, monkeypatch):
+    stamps = iter(["20261209T100000Z", "20261209T100001Z"])
+    monkeypatch.setattr(th, "_file_stamp", lambda now: next(stamps))
+    for _ in range(2):
+        args = _cli("--target", "vllm", "--url", URLS["vllm"], "--model", "m", "--dir", str(tmp_path))
+        th.handle(args, transport=fake("vllm"))
+    assert len(_saved(tmp_path)) == 2
+
+
+def test_shadow_toolcheck_preflight_does_not_save(tmp_path, capsys):
+    _seed_mixed(tmp_path)
+    args = _shadow_args(tmp_path, URLS["vllm"], "--toolcheck")
+    assert sh.handle(args, transport=_shadow_fake("vllm")) == 0
+    assert not (tmp_path / "results").exists()
