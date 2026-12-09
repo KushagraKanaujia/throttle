@@ -1,4 +1,4 @@
-"""Regression tests for the security pass (proxy cache scope, capture guards,
+"""Regression tests for the security pass (proxy header handling, capture guards,
 PR-comment injection, redaction, file modes, judge injection, action pins)."""
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ class Backend:
 
 
 def _proxy(backend: Backend, **kwargs) -> ProxyServer:
-    proxy = ProxyServer("http://backend.test", enable_cache=True, **kwargs)
+    proxy = ProxyServer("http://backend.test", **kwargs)
     proxy._client = httpx.AsyncClient(transport=httpx.MockTransport(backend))
     return proxy
 
@@ -54,7 +54,7 @@ def _front(app, base_url: str = "http://127.0.0.1:8080"):
 
 
 # ---------------------------------------------------------------------------
-# proxy.py: cached answers never cross callers
+# proxy.py: each caller's request goes to the backend with its own key
 # ---------------------------------------------------------------------------
 
 
@@ -69,74 +69,18 @@ async def test_proxy_different_keys_both_reach_backend():
     assert b.json()["choices"][0]["message"]["content"] == "answer for Bearer key-B"
 
 
-async def test_proxy_same_key_is_still_cached():
-    backend = Backend()
-    proxy = _proxy(backend)
-    async with _front(proxy.app) as client:
-        for _ in range(2):
-            resp = await client.post("/v1/chat/completions", json=CHAT, headers={"Authorization": "Bearer key-A"})
-            assert resp.status_code == 200
-    assert len(backend.calls) == 1
-
-
-@pytest.mark.parametrize("header", ["x-api-key", "OpenAI-Organization", "OpenAI-Project"])
-async def test_proxy_other_identity_headers_split_the_cache(header):
-    backend = Backend()
-    proxy = _proxy(backend)
-    base = {"Authorization": "Bearer shared"} if header != "x-api-key" else {}
-    async with _front(proxy.app) as client:
-        await client.post("/v1/chat/completions", json=CHAT, headers={**base, header: "one"})
-        await client.post("/v1/chat/completions", json=CHAT, headers={**base, header: "two"})
-    assert len(backend.calls) == 2
-    assert {c.headers.get(header) for c in backend.calls} == {"one", "two"}
-
-
-async def test_proxy_request_without_auth_is_never_cached_or_served_from_cache():
-    backend = Backend()
-    proxy = _proxy(backend)
-    async with _front(proxy.app) as client:
-        # an authenticated caller fills the cache for this prompt
-        await client.post("/v1/chat/completions", json=CHAT, headers={"Authorization": "Bearer key-A"})
-        anon1 = await client.post("/v1/chat/completions", json=CHAT)
-        anon2 = await client.post("/v1/chat/completions", json=CHAT)
-    assert len(backend.calls) == 3
-    assert anon1.json()["choices"][0]["message"]["content"] == "answer for anonymous"
-    assert anon2.json()["choices"][0]["message"]["content"] == "answer for anonymous"
-    assert proxy.cache is not None and proxy.cache.metrics.hits == 0
-
-
-async def test_proxy_anonymous_requests_are_not_deduplicated():
-    backend = Backend(delay=0.05)
-    proxy = _proxy(backend)
-    async with _front(proxy.app) as client:
-        await asyncio.gather(*[client.post("/v1/chat/completions", json=CHAT) for _ in range(3)])
-    assert len(backend.calls) == 3
-
-
-async def test_proxy_inflight_dedup_is_per_caller():
+async def test_proxy_concurrent_callers_each_get_their_own_answer():
     backend = Backend(delay=0.05)
     proxy = _proxy(backend)
     async with _front(proxy.app) as client:
         results = await asyncio.gather(
             client.post("/v1/chat/completions", json=CHAT, headers={"Authorization": "Bearer key-A"}),
             client.post("/v1/chat/completions", json=CHAT, headers={"Authorization": "Bearer key-B"}),
-            client.post("/v1/chat/completions", json=CHAT, headers={"Authorization": "Bearer key-A"}),
+            client.post("/v1/chat/completions", json=CHAT),
         )
-    assert len(backend.calls) == 2
+    assert len(backend.calls) == 3
     texts = [res.json()["choices"][0]["message"]["content"] for res in results]
-    assert texts == ["answer for Bearer key-A", "answer for Bearer key-B", "answer for Bearer key-A"]
-
-
-def test_proxy_scope_key_hashes_the_caller_and_never_holds_the_key():
-    proxy = ProxyServer("http://backend.test", enable_cache=False)
-    a = proxy._caller_scope({"authorization": "Bearer sk-secret-A"})
-    b = proxy._caller_scope({"authorization": "Bearer sk-secret-B"})
-    assert a and b and a != b
-    assert proxy._caller_scope({}) is None
-    assert proxy._caller_scope({"openai-organization": "org-1"}) is None  # an org alone is not a key
-    key = proxy._extract_scope_key(CHAT, a)
-    assert "sk-secret-A" not in key and a in key
-    assert proxy._extract_scope_key(CHAT) == json.dumps({"model": "m"}, sort_keys=True)
+    assert texts == ["answer for Bearer key-A", "answer for Bearer key-B", "answer for anonymous"]
 
 
 @pytest.mark.parametrize("host,status", [
@@ -333,6 +277,8 @@ def test_capture_help_is_honest_about_routing_and_defaults():
     desc = " ".join(capture.description.split())
     assert "By default every call goes to your upstream unchanged and is recorded locally" in desc
     assert "With --route" in desc
+    assert "kinds" not in desc and "throttle jobs approve" in desc
+    assert "workload type" not in (next(a for a in capture._actions if a.dest == "route").help or "")
     for reason in ("errors", "timeouts", "empty or cut-off answers", "bad JSON", "schema or tool-call failures"):
         assert reason in desc
     helps = {a.dest: a.help or "" for a in capture._actions}

@@ -14,7 +14,7 @@ capture ──► workloads ──► shadow ──► eval ──► report ─
 | [3. Shadow](shadow.md) | `throttle shadow` | How does my own model answer the same requests? |
 | [4. Eval](eval.md) | `throttle eval` | Is it as good, per kind of work? |
 | [5. Report](report.md) | `throttle report` | What should move, and what does it save? |
-| [6. Route](route.md) | `throttle route`, `throttle capture --route` | Serve it from my model, with API fallback. What did it save? |
+| [6. Route](route.md) | `throttle jobs approve`, `throttle capture --route`, `throttle route savings` | Switch a job to my model, with API fallback. What did it save? |
 | [7. Refresh](refresh.md) | `throttle refresh` | Is a new open model better than the one I run? |
 
 All data lives in `~/.throttle/own` (or `$THROTTLE_OWN_DIR`). Every command takes `--dir` to use another folder.

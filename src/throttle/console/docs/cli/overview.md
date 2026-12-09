@@ -51,7 +51,7 @@ throttle [--version] COMMAND ...
 
 | Command | What it does |
 | --- | --- |
-| [`proxy`](proxy-sessions.md) | OpenAI-compatible caching proxy (cache off by default) |
+| [`proxy`](proxy-sessions.md) | OpenAI-compatible pass-through proxy in front of one inference server |
 | [`sessions`](proxy-sessions.md) | Agent session profiling from proxy data |
 
 Run `throttle --help` for the full list and `throttle COMMAND --help` for each command's options.

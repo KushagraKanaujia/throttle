@@ -1,7 +1,8 @@
-"""Direct ONNX embedding module with frozen contract.
+"""Prompt embeddings for `throttle workloads --embed` (prompt clustering).
 
 Provides sync embedding functions using pre-exported ONNX weights from HuggingFace Hub.
-No torch conversion, single-flight loading with threading.Lock.
+No torch conversion, single-flight loading with threading.Lock. Needs the
+optional `embeddings` extra (pip install throttle-pro[embeddings]).
 """
 
 import logging
@@ -10,7 +11,7 @@ from typing import Optional
 
 import importlib.util
 
-# The heavy optional dependencies are only imported when the embedding tier is
+# The heavy optional dependencies are only imported when embeddings are
 # actually used. Importing onnxruntime at CLI startup slowed every command and
 # could abort the process at interpreter shutdown (exit 134, libc++
 # recursive_mutex) even for commands that never embed anything.
@@ -148,7 +149,7 @@ def _get_embedder() -> Optional["_DirectEmbedder"]:
             _load_error = f"{type(e).__name__}: {e}"
             logger.error(
                 f"Failed to initialize embedder ({_load_error}). "
-                "Semantic embedding tier disabled for this process."
+                "Embeddings disabled for this process."
             )
             return None
 
@@ -171,25 +172,6 @@ def get_load_error() -> Optional[str]:
             "(pip install throttle-pro[embeddings])"
         )
     return _load_error
-
-
-def get_embedding(text: str) -> Optional["np.ndarray"]:
-    """Get L2-normalized 384-dim float32 embedding for text.
-
-    Returns None if embeddings unavailable or loading fails.
-    """
-    global _failure_count
-
-    embedder = _get_embedder()
-    if embedder is None:
-        return None
-
-    try:
-        return embedder.embed_one(text)
-    except Exception as e:
-        _failure_count += 1
-        logger.warning(f"Embedding failed: {e}")
-        return None
 
 
 def get_embeddings(texts: list[str]) -> "np.ndarray":

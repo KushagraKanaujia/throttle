@@ -34,7 +34,6 @@
 # Proxy configuration (for `throttle proxy` command)
 # backend-url: "http://localhost:11434"
 # port: 8082
-# enable-cache: false
 
 # Workload files (optional)
 # prompts: "./my-prompts.jsonl"

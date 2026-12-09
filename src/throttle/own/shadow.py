@@ -454,6 +454,60 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--since", default=None, help="only exchanges newer than this, e.g. 7d or 24h")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="sampling seed (default 0)")
     parser.add_argument("--dir", type=Path, default=None, help="data directory (default ~/.throttle/own)")
+    parser.add_argument("--toolcheck", action="store_true",
+                        help="first run the tool call health check against the candidate; on a failing "
+                             "target, tool-using requests are not shadowed (off by default)")
+    parser.add_argument("--toolcheck-target", default=None,
+                        choices=("openai", "vllm", "sglang", "ollama", "lmdeploy"),
+                        help="serving stack for --toolcheck fixes (default: guessed from the URL port)")
+
+
+def _toolcheck_gate(
+    args: argparse.Namespace,
+    selection: list[tuple[records.Exchange, records.Normalized, str]],
+    transport: Any,
+) -> tuple[list[tuple[records.Exchange, records.Normalized, str]], int | None]:
+    """Opt-in ``--toolcheck``: run the tool call preflight when the selection
+    has tool-using requests, and drop those requests if the target fails.
+    Returns (selection, exit code to stop with or None)."""
+
+    tooled = [item for item in selection if item[1].tools]
+    if not tooled:
+        print("Toolcheck: no tool-using requests selected, so no tool call check is needed.")
+        return selection, None
+    from . import toolhealth  # lazy: toolhealth -> evaluate -> shadow would be circular
+
+    target = args.toolcheck_target or toolhealth.detect_target(args.candidate_url)
+    if target is None or target == "anthropic":
+        print("throttle shadow: --toolcheck could not tell the serving stack from "
+              f"{args.candidate_url}; pass --toolcheck-target {{vllm,sglang,ollama,lmdeploy,openai}}",
+              file=sys.stderr)
+        return selection, 2
+    try:
+        report = toolhealth.preflight(args.candidate_url, args.candidate_model, target,
+                                      api_key_env=args.api_key_env, transport=transport,
+                                      timeout=args.timeout)
+    except ValueError as exc:
+        print(f"throttle shadow: --toolcheck: {exc}", file=sys.stderr)
+        return selection, 2
+    if report.ok:
+        passed = sum(1 for c in report.cases if c.ok)
+        print(f"Toolcheck ({target}): tool calls healthy, {passed}/{len(report.cases)} cases passed.")
+        return selection, None
+    if report.setup_failed:
+        print(f"throttle shadow: --toolcheck could not reach the candidate ({target}):", file=sys.stderr)
+        for problem in report.problems:
+            print(f"  {problem['code']}: {problem['detail']}\n    Fix: {problem['fix']}", file=sys.stderr)
+        return selection, 2
+    kept = [item for item in selection if not item[1].tools]
+    print(f"Toolcheck ({target}): tool calling is broken on this candidate. "
+          f"Not shadowing {len(tooled)} tool-using requests; {len(kept)} others go ahead.")
+    for problem in report.problems:
+        print(f"  {problem['code']}: {problem['detail']}")
+        print(f"    Fix: {problem['fix']}")
+    print(f"  Full report: throttle toolcheck --target {target} --url {args.candidate_url} "
+          f"--model {args.candidate_model}")
+    return kept, None
 
 
 def handle(args: argparse.Namespace, *, classify: Classifier | None = None,
@@ -474,6 +528,13 @@ def handle(args: argparse.Namespace, *, classify: Classifier | None = None,
         print(f"Nothing to shadow for {args.label}: no new captured requests with bodies "
               f"in {records.capture_dir(root)} ({len(skip)} already shadowed).")
         return 0
+    if getattr(args, "toolcheck", False):
+        selection, stop = _toolcheck_gate(args, selection, transport)
+        if stop is not None:
+            return stop
+        if not selection:
+            print("Nothing left to shadow: every selected request uses tools.")
+            return 1
     counts = Counter(kind for _, _, kind in selection)
     print(f"Shadowing {len(selection)} captured requests on {args.label} ({args.candidate_model}).")
     print("  " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
