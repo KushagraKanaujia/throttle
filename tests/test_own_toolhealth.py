@@ -984,3 +984,65 @@ def test_shadow_toolcheck_preflight_does_not_save(tmp_path, capsys):
     args = _shadow_args(tmp_path, URLS["vllm"], "--toolcheck")
     assert sh.handle(args, transport=_shadow_fake("vllm")) == 0
     assert not (tmp_path / "results").exists()
+
+
+# ---------------------------------------------------------------------------
+# Parser hints: every name must be a registered parser (frozen 2026-12-09 from
+# the verified registry: vLLM 6f5c73c, SGLang 9ff53d6, LMDeploy dbf2a38).
+# ---------------------------------------------------------------------------
+
+KNOWN_PARSERS = {
+    "vllm": frozenset(['apertus', 'beam', 'cohere_command3', 'cohere_command4', 'deepseek_v3', 'deepseek_v31', 'deepseek_v32', 'deepseek_v4', 'deepseek_v41', 'dots', 'ergo', 'ernie45', 'functiongemma', 'gemma4', 'gigachat3', 'glm45', 'glm47', 'granite', 'granite-20b-fc', 'granite4', 'granite_toolcall_parser', 'hermes', 'hf', 'hunyuan_a13b', 'hy_v3', 'hy_v4', 'inkling', 'internlm', 'k2_horizon', 'kimi_k2', 'kimi_k3', 'lfm2', 'ling3', 'llama3_json', 'llama4_json', 'llama4_pythonic', 'longcat', 'mimo', 'minicpm5', 'minimax_m2', 'minimax_m3', 'mistral', 'muse', 'muse_glimmer', 'musespark', 'olmo3', 'openai', 'phi4_mini_json', 'plamo3', 'poolside_v1', 'pythonic', 'qwen3_coder', 'qwen3_json', 'qwen3_xml', 'qwen4', 'ripple', 'seed_oss', 'step3', 'step3p5', 'step5', 'xlam', 'zaya', 'zaya_xml']),
+    "sglang": frozenset(['apertus2509', 'beam', 'cohere_command4', 'deepseekv3', 'deepseekv31', 'deepseekv32', 'deepseekv4', 'deepseekv41', 'dots', 'ernie55', 'flint', 'gemma4', 'gigachat3', 'gigachat35', 'gigachat4', 'glm', 'glm47', 'gpt-oss', 'granite_toolcall_parser', 'hermes', 'hunyuan', 'inkling', 'inkling2', 'interns1', 'iquest_q1', 'k2_horizon', 'kimi_k2', 'kimi_k3', 'lfm2', 'ling3', 'llama3', 'mimo', 'minicpm5', 'minimax-m2', 'minimax-m3', 'mistral', 'muse', 'nanbeige', 'poolside_v1', 'pythonic', 'qwen', 'qwen3_coder', 'qwen4', 'response_template', 'spark25', 'step3', 'step3p5', 'step5', 'trinity', 'xing4_0']),
+    "lmdeploy": frozenset(['deepseek-v32', 'deepseek-v4', 'glm47', 'intern-s1', 'internlm', 'interns2-preview', 'kimi-k2', 'kimi_k2', 'llama3', 'qwen', 'qwen2d5', 'qwen3', 'qwen3coder']),
+}
+
+
+def test_every_parser_hint_is_a_registered_parser():
+    assert set(th._PARSER_HINTS) == {"vllm", "sglang", "lmdeploy"}
+    for stack, hints in th._PARSER_HINTS.items():
+        for needle, parser in hints:
+            assert parser in KNOWN_PARSERS[stack], (stack, needle, parser)
+
+
+def test_every_parser_hint_stack_has_sources():
+    for stack in th._PARSER_HINTS:
+        sources = th.PARSER_SOURCES[stack]
+        assert sources["registry"].startswith("https://github.com/") and sources["docs"].startswith("https://")
+
+
+def test_removed_or_unknown_parser_names_are_gone():
+    names = {(s, p) for s, hints in th._PARSER_HINTS.items() for _, p in hints}
+    assert ("vllm", "jamba") not in names
+    assert ("sglang", "qwen25") not in names
+
+
+@pytest.mark.parametrize("stack,model,parser", [
+    ("vllm", "Qwen/Qwen2.5-7B-Instruct", "hermes"),
+    ("vllm", "Qwen/Qwen3-Coder-30B-A3B-Instruct", "qwen3_coder"),
+    ("vllm", "Qwen/Qwen4-8B", "qwen4"),
+    ("vllm", "meta-llama/Llama-4-Scout-17B-16E-Instruct", "llama4_pythonic"),
+    ("vllm", "meta-llama/Llama-3.1-8B-Instruct", "llama3_json"),
+    ("vllm", "deepseek-ai/DeepSeek-V3-0324", "deepseek_v3"),
+    ("vllm", "deepseek-ai/DeepSeek-V3.1", "deepseek_v31"),
+    ("vllm", "deepseek-ai/DeepSeek-V3.2", "deepseek_v32"),
+    ("vllm", "ibm-granite/granite-3.1-8b-instruct", "granite"),
+    ("vllm", "ibm-granite/granite-4.0-h-small", "granite4"),
+    ("vllm", "ibm-granite/granite-4.2-8b", "granite_toolcall_parser"),
+    ("vllm", "ai21labs/AI21-Jamba-Mini-1.6", None),
+    ("sglang", "Qwen/Qwen2.5-7B-Instruct", "qwen"),
+    ("sglang", "Qwen/Qwen4-8B", "qwen4"),
+    ("sglang", "Qwen/Qwen3-Coder-480B-A35B-Instruct", "qwen3_coder"),
+    ("sglang", "meta-llama/Llama-3.1-8B-Instruct", "llama3"),
+    ("sglang", "deepseek-ai/DeepSeek-V3-0324", "deepseekv3"),
+    ("sglang", "deepseek-ai/DeepSeek-V3.1", "deepseekv31"),
+    ("sglang", "deepseek-ai/DeepSeek-V3.2-Exp", "deepseekv31"),
+    ("sglang", "deepseek-ai/DeepSeek-V3.2", "deepseekv32"),
+    ("lmdeploy", "internlm/internlm2_5-7b-chat", "internlm"),
+    ("lmdeploy", "Qwen/Qwen2.5-7B-Instruct", "qwen"),
+    ("lmdeploy", "Qwen/Qwen3-Coder-30B-A3B-Instruct", "qwen3coder"),
+    ("lmdeploy", "meta-llama/Llama-3.1-8B-Instruct", "llama3"),
+    ("ollama", "qwen2.5", None),
+])
+def test_parser_hint_picks_the_most_specific_family(stack, model, parser):
+    assert th.parser_hint(stack, model) == parser
