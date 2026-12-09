@@ -617,15 +617,67 @@ def _assemble_stream(target: str, raw: str) -> dict[str, Any] | None:
 # ---------------------------------------------------------------------------
 
 # Model family -> tool call parser name, per stack. A hint only; the docs
-# link in each fix has the full list.
+# link in each fix has the full list. First match wins, so more specific
+# needles come first (qwen4 before qwen, deepseek-v3.1 before deepseek-v3).
+# Every name was checked on 2026-12-09 against the stack's parser registry
+# at a pinned commit and its docs (PARSER_SOURCES); tests hold a frozen
+# allowlist so a typo fails.
+PARSER_SOURCES: dict[str, dict[str, str]] = {
+    "vllm": {
+        "registry": "https://github.com/vllm-project/vllm/blob/6f5c73c62d18b539a19a950ea7e0ba1b8b241bc2/vllm/tool_parsers/__init__.py",
+        "docs": "https://docs.vllm.ai/en/latest/features/tool_calling/",
+    },
+    "sglang": {
+        "registry": "https://github.com/sgl-project/sglang/blob/9ff53d642946075986a492ab225b77ece303582c/python/sglang/srt/function_call/parser_names.py",
+        "removed": "https://github.com/sgl-project/sglang/blob/9ff53d642946075986a492ab225b77ece303582c/python/sglang/srt/arg_groups/choices.py",
+        "docs": "https://docs.sglang.io/docs/advanced_features/tool_parser",
+    },
+    "lmdeploy": {
+        "registry": "https://github.com/InternLM/lmdeploy/tree/dbf2a38971fb65d47fe567eb20b0c5a18e044653/lmdeploy/serve/parsers/tool_parser",
+        "docs": "https://lmdeploy.readthedocs.io/en/latest/llm/api_server_tools.html",
+    },
+}
+
 _PARSER_HINTS: dict[str, tuple[tuple[str, str], ...]] = {
-    "vllm": (("qwen3-coder", "qwen3_coder"), ("qwen3_coder", "qwen3_coder"), ("qwen", "hermes"),
-             ("hermes", "hermes"), ("llama-4", "llama4_pythonic"), ("llama4", "llama4_pythonic"),
-             ("llama", "llama3_json"), ("mistral", "mistral"), ("deepseek-v3", "deepseek_v3"),
-             ("internlm", "internlm"), ("granite", "granite"), ("jamba", "jamba")),
-    "sglang": (("qwen3-coder", "qwen3_coder"), ("qwen", "qwen25"), ("llama-4", "pythonic"),
-               ("llama", "llama3"), ("mistral", "mistral"), ("deepseek-v3", "deepseekv3")),
-    "lmdeploy": (("internlm", "internlm"), ("qwen", "qwen"), ("llama", "llama3")),
+    "vllm": (
+        ("qwen3-coder", "qwen3_coder"),        # registry (Qwen3EngineToolParser; docs alias qwen3_xml)
+        ("qwen3_coder", "qwen3_coder"),        # registry
+        ("qwen4", "qwen4"),                    # registry
+        ("qwen", "hermes"),                    # docs: Qwen2.5 / QwQ use hermes; registry qwen3_json aliases hermes
+        ("hermes", "hermes"),                  # docs: Hermes-2-Pro, 2-Theta, 3
+        ("llama-4", "llama4_pythonic"),        # docs: "For Llama 4 model, use llama4_pythonic"
+        ("llama4", "llama4_pythonic"),         # docs
+        ("llama", "llama3_json"),              # docs: Llama 3.1 / 3.2
+        ("mistral", "mistral"),                # docs
+        ("deepseek-v3.1", "deepseek_v31"),     # docs: DeepSeek-V3.1
+        ("deepseek-v3.2", "deepseek_v32"),     # registry
+        ("deepseek-v3", "deepseek_v3"),        # docs: DeepSeek-V3-0324, R1-0528
+        ("internlm", "internlm"),              # docs: internlm2.5
+        ("granite-4.2", "granite_toolcall_parser"),  # registry
+        ("granite-4", "granite4"),             # registry: Granite 4.0
+        ("granite", "granite"),                # docs: Granite 3.0 / 3.1
+    ),
+    "sglang": (
+        ("qwen3-coder", "qwen3_coder"),        # docs + registry
+        ("qwen3_coder", "qwen3_coder"),        # docs + registry
+        ("qwen4", "qwen4"),                    # registry
+        ("qwen", "qwen"),                      # choices.py: qwen25 "was removed in SGLang 1.0; use qwen"
+        ("llama-4", "pythonic"),               # docs: pythonic covers Llama-3.2/3.3/4
+        ("llama4", "pythonic"),                # docs
+        ("llama", "llama3"),                   # docs: Llama 3.1 / 3.2 / 3.3
+        ("mistral", "mistral"),                # docs
+        ("deepseek-v3.2-exp", "deepseekv31"),  # docs: DeepSeek-V3.1, V3.2-Exp
+        ("deepseek-v3.1", "deepseekv31"),      # docs
+        ("deepseek-v3.2", "deepseekv32"),      # docs: DeepSeek-V3.2
+        ("deepseek-v3", "deepseekv3"),         # docs: DeepSeek-V3-0324
+    ),
+    "lmdeploy": (
+        ("internlm", "internlm"),              # docs + registry
+        ("qwen3-coder", "qwen3coder"),         # registry
+        ("qwen3_coder", "qwen3coder"),         # registry
+        ("qwen", "qwen"),                      # docs: "Supported names are: internlm, qwen, llama3"
+        ("llama", "llama3"),                   # docs: Llama 3.1
+    ),
 }
 
 
