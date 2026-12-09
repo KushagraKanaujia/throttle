@@ -40,11 +40,11 @@ class Backend:
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         assert request.url.path == self.path
         self.calls.append(request)
+        n = len(self.calls)
         if self.delay:
             await asyncio.sleep(self.delay)
         if self.status != 200:
             return httpx.Response(self.status, json={"error": {"message": "model not found"}})
-        n = len(self.calls)
         if self.stream:
             chunks = [
                 {"id": "s", "model": "m", "created": 1, "choices": [{"index": 0, "delta": {"content": f"part{n} "}}]},
