@@ -612,6 +612,8 @@ def describe(change: Mapping[str, Any]) -> str:
         TOOL_MISSING: "tool never called", TOOL_ADDED: "new tool", TOOL_ARG_CHANGED: "tool argument changed",
         SHAPE_CHANGED: "shape changed",
     }[kind]
+    if change["path"] == ROOT:
+        return f"{words} ({change['detail']})"
     return f"{words}: {change['path']} ({change['detail']})"
 
 

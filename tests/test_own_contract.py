@@ -551,6 +551,7 @@ def _run_check_step(tmp_path: Path, gate: str, exit_code: int) -> tuple[int, lis
     """Run the action's check step in bash with a fake throttle binary."""
     action = _action()
     step = _check_step(action)
+    tmp_path.mkdir(parents=True, exist_ok=True)
     fake = tmp_path / "throttle"
     log = tmp_path / "argv.txt"
     fake.write_text(

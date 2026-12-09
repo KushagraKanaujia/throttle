@@ -84,6 +84,15 @@ inputs:
     description: Path to a JSON price file that adds or replaces API prices (labelled ASSUMED).
     required: false
     default: ""
+  contract-gate:
+    description: >-
+      Also check each changed job's output contract (JSON fields, types, tool
+      calls) against your model's shadow answers, and fail the job when one
+      your model serves or is ready to serve breaks it (true or false). Needs
+      captured traffic and shadow answers in data-dir. The comment is still
+      posted first.
+    required: false
+    default: "false"
   comment:
     description: Post or update the pull request comment (true or false).
     required: false
@@ -108,6 +117,9 @@ outputs:
   comment-file:
     description: Path to the Markdown comment.
     value: ${{ steps.check.outputs.comment-file }}
+  contract-breaking:
+    description: With contract-gate true, "true" when a job breaks its output contract, else "false".
+    value: ${{ steps.check.outputs.contract-breaking }}
 
 runs:
   using: composite
@@ -192,6 +204,7 @@ runs:
         IN_INPUTS: ${{ inputs.first-look-inputs }}
         IN_MAX_LOOKS: ${{ inputs.max-first-looks }}
         IN_PRICES: ${{ inputs.prices }}
+        IN_CONTRACT_GATE: ${{ inputs.contract-gate }}
       run: |
         out="$RUNNER_TEMP/throttle-pr"
         mkdir -p "$out"
@@ -213,11 +226,20 @@ runs:
         add --judge-key-env "$IN_JUDGE_KEY_ENV"
         add --candidate-key-env "$IN_CANDIDATE_KEY_ENV"
         add --prices "$IN_PRICES"
-        "$THROTTLE_PR_BIN" "${args[@]}"
+        if [ "$IN_CONTRACT_GATE" = "true" ]; then args+=(--contract-gate); fi
+        rc=0
+        "$THROTTLE_PR_BIN" "${args[@]}" || rc=$?
+        # 6 = a job breaks its output contract (only with contract-gate). The
+        # comment still gets posted; the last step fails the job. Any other
+        # failure stops here, as before.
+        if [ "$rc" -ne 0 ] && { [ "$rc" -ne 6 ] || [ "$IN_CONTRACT_GATE" != "true" ]; }; then exit "$rc"; fi
         changed="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["jobs"]))' "$out/check.json")"
         echo "changed-jobs=$changed" >> "$GITHUB_OUTPUT"
         echo "comment-file=$out/comment.md" >> "$GITHUB_OUTPUT"
         cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
+        if [ "$IN_CONTRACT_GATE" = "true" ]; then
+          if [ "$rc" -eq 6 ]; then echo "contract-breaking=true" >> "$GITHUB_OUTPUT"; else echo "contract-breaking=false" >> "$GITHUB_OUTPUT"; fi
+        fi
 
     - name: Post or update the comment
       if: inputs.comment == 'true'
@@ -230,3 +252,10 @@ runs:
         args=(pr-comment --body-file "$COMMENT_FILE")
         if [ -n "$COMMENT_AUTHOR" ]; then args+=(--author "$COMMENT_AUTHOR"); fi
         "$THROTTLE_PR_BIN" "${args[@]}"
+
+    - name: Fail on a broken output contract
+      if: steps.check.outputs.contract-breaking == 'true'
+      shell: bash
+      run: |
+        echo "::error::A job your model serves or is ready to serve breaks its output contract. See the Throttle comment."
+        exit 1
