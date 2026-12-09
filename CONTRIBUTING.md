@@ -22,7 +22,7 @@ python3 -m venv .venv
 # Install in development mode
 pip install -e .
 
-# Install optional embeddings support (for semantic cache tier)
+# Install optional embeddings support (for `throttle workloads --embed`)
 pip install -e .[embeddings]
 
 # Verify installation
@@ -99,7 +99,7 @@ All tests should pass before submitting a pull request. The suite covers:
 - Manifest tampering detection
 - Saved run comparisons
 - Six-run golden protocol validation
-- Proxy cache behavior, scope isolation, and in-flight deduplication (unit tests)
+- Proxy pass-through behavior: every request is forwarded (unit tests)
 - Proxy integration tests against live Ollama backend (skipped if Ollama unavailable)
 
 ## Building
@@ -210,12 +210,11 @@ throttle/
 │   ├── benchmark.py      # plan / smoke / benchmark measurement engine
 │   ├── compare.py        # Saved-report comparison and statistical analysis
 │   ├── autotune.py       # throttle autotune (local, free)
-│   ├── proxy.py          # Caching proxy server
+│   ├── proxy.py          # Pass-through proxy server
 │   ├── own/              # Own-your-intelligence loop commands
 │   └── ...
 ├── tests/                # Test suite (unittest-based, run with pytest)
 ├── ci/                   # CI scripts and locked dependencies
-├── data/                 # Reference data (negation pairs, etc.)
 └── pyproject.toml       # Package metadata and configuration
 ```
 
