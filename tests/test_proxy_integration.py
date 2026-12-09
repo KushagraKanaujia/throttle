@@ -1,6 +1,7 @@
 """Integration tests for proxy against a real inference backend.
 
-These tests verify that the pass-through proxy forwards every request, streams,
+These tests verify that the pass-through proxy forwards requests, coalesces
+concurrent identical ones, streams,
 and propagates errors, with real HTTP calls against OpenAI-compatible backends.
 
 Backend and model can be configured via environment variables:
@@ -159,18 +160,23 @@ class ProxyIntegrationTests(unittest.IsolatedAsyncioTestCase):
         after = (await self._get_health())["backend_calls"]
         self.assertEqual(after, before + 2)
 
-    async def test_concurrent_identical_requests_each_reach_backend(self):
-        """Concurrent identical requests are not merged."""
+    async def test_concurrent_identical_requests_are_coalesced(self):
+        """Concurrent identical requests share backend calls; every client gets an answer."""
         messages = [{"role": "user", "content": "Say hello in one word."}]
-        before = (await self._get_health())["backend_calls"]
+        before = await self._get_health()
 
         results = await asyncio.gather(
             *[self._make_request(messages, max_tokens=10) for _ in range(3)]
         )
         self.assertEqual(len(results), 3)
+        for result in results:
+            self.assertTrue(result["choices"][0]["message"]["content"])
 
-        after = (await self._get_health())["backend_calls"]
-        self.assertEqual(after, before + 3)
+        after = await self._get_health()
+        backend = after["backend_calls"] - before["backend_calls"]
+        shared = after["deduplicated_requests"] - before["deduplicated_requests"]
+        self.assertEqual(backend + shared, 3)
+        self.assertGreaterEqual(backend, 1)
 
     async def test_streaming_response(self):
         """Streaming requests come back as SSE chunks with content."""

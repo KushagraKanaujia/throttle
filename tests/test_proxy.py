@@ -84,7 +84,7 @@ async def test_proxy_forwards_every_request_with_real_http_client():
 
             health = await client.get(f"http://127.0.0.1:{proxy_port}/health")
             assert health.status_code == 200
-            assert health.json() == {"status": "ok", "backend_calls": 2}
+            assert health.json() == {"status": "ok", "backend_calls": 2, "deduplicated_requests": 0}
     finally:
         proxy_process.terminate()
         proxy_process.join(timeout=5)
