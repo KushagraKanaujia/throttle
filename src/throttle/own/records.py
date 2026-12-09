@@ -10,7 +10,7 @@ Storage is append-only JSONL, one file per UTC month, under a local directory
     <root>/capture/2026-10.jsonl     Exchange records
     <root>/shadow/<slug>.jsonl       ShadowResult records, one file per candidate
     <root>/evals/<run_id>.json       evaluation results
-    <root>/routes.json               approved routes
+    <root>/jobs/registry.json        AI jobs, and the ones switched to your model
     <root>/ledger/2026-10.jsonl      realized-savings ledger
 
 Bodies are stored *after* redaction. ``redaction`` records which mode was

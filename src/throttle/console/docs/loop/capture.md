@@ -27,7 +27,7 @@ export ANTHROPIC_BASE_URL=http://127.0.0.1:8790
 | `--host` | `127.0.0.1` | Address to listen on. Anything else lets other machines send traffic through it. |
 | `--openai-upstream` | `https://api.openai.com` | Where OpenAI calls go |
 | `--anthropic-upstream` | `https://api.anthropic.com` | Where Anthropic calls go |
-| `--route` | off | Serve approved kinds of work from your own model. See [Route](route.md). |
+| `--route` | off | Serve switched jobs (`throttle jobs approve`) from your own model. See [Route](route.md). |
 | `--dir` | `~/.throttle/own` | Data folder |
 
 ## See what you have

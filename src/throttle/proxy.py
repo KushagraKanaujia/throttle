@@ -73,7 +73,6 @@ class ProxyServer:
         *,
         # NOTE: 120s default is not evidence-based. 30s risks killing cold model loads and long generations.
         backend_timeout_seconds: float = 120.0,
-        model_backends: Optional[Dict[str, str]] = None,
         enable_session_tracking: bool = False,
         session_db_path: Optional[str] = None,
         lifespan=None,
@@ -85,7 +84,6 @@ class ProxyServer:
         self.backend_url = backend_url.rstrip("/")
         self.bind_host = bind_host
         self._host_guard = bind_host is not None and is_loopback_host(bind_host)
-        self.model_backends = model_backends or {}
         self.backend_timeout_seconds = backend_timeout_seconds
         self.enable_session_tracking = enable_session_tracking
 
@@ -141,14 +139,6 @@ class ProxyServer:
     async def health(self):
         """Health check endpoint."""
         return {"status": "ok", "backend_calls": self._backend_calls}
-
-    def _get_backend_url(self, model: str) -> str:
-        """Get backend URL for a specific model.
-
-        If model_backends mapping is provided and contains the model,
-        returns the model-specific URL. Otherwise returns default backend_url.
-        """
-        return self.model_backends.get(model, self.backend_url).rstrip("/")
 
     @staticmethod
     def _forward_headers(headers: Any) -> Dict[str, str]:
@@ -234,9 +224,8 @@ class ProxyServer:
         """
         self._backend_calls += 1
 
-        # Get model-specific backend URL
-        model = request_body.get("model", "")
-        backend_url = self._get_backend_url(model)
+        # One backend for every request (per-model routing was removed in v0.9.0)
+        backend_url = self.backend_url
 
         if is_streaming:
             # For streaming, accumulate the complete response

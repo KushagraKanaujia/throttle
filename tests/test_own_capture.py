@@ -780,5 +780,7 @@ def test_startup_panel_says_where_calls_go_with_route(tmp_path):
     text = startup_panel(args, tmp_path, style.get())
     assert "Nothing is sent anywhere except the upstream" not in text
     assert "fall back to the" in text
+    flat = " ".join(text.split())
+    assert "kind" not in flat and "throttle jobs approve" in flat
     plain = startup_panel(build_parser().parse_args(["capture", "--dir", str(tmp_path)]), tmp_path, style.get())
     assert "Nothing is sent anywhere except the upstream" in plain

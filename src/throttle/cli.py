@@ -116,9 +116,9 @@ The money loop, on your own traffic:
        throttle check --url http://gpu-box:8000 --model M --total-hourly-price 4.98 --gpus 2 --label NAME
        throttle report --candidate NAME --gpu-hourly-rate 2.49 --gpus 2
 
-  6. Route: move an approved job (it needs a passing eval), with fallback to
+  6. Switch: move one job (it needs a passing job eval), with fallback to
      the API on any doubtful answer, then audit what it saved:
-       throttle route approve --type TYPE --candidate NAME --url URL --model M
+       throttle jobs approve JOB --candidate NAME --url URL --model M
        throttle capture --route
        throttle route savings --gpu-hourly-rate 2.49 --gpus 2
 
@@ -2239,7 +2239,7 @@ WELCOME_STEPS = (
         "throttle report --candidate NAME ...",
     )),
     ("Move it once you approve, with API fallback:", None, (
-        "throttle route approve ...",
+        "throttle jobs approve JOB ...",
     )),
 )
 
