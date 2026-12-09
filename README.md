@@ -21,7 +21,7 @@ Setup: one base-URL change to a proxy you run, a model server or cheaper API
 model to test against, and a judge key you choose. The GitHub Action comments
 on PRs.
 
-Throttle is open source (MIT). We are looking for design partners: teams with a
+Throttle's code is public under the Functional Source License (FSL-1.1-ALv2): free to use, change and self-host for anything except a competing product, and each release becomes Apache 2.0 two years after it ships. We are looking for design partners: teams with a
 real AI bill who want to cut it. It has not run on a company's production
 traffic yet. Write to kush@throttle-pro.com.
 
@@ -635,4 +635,10 @@ Tests run offline. See [CONTRIBUTING.md](CONTRIBUTING.md) and
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Functional Source License, Version 1.1, ALv2 Future License
+(FSL-1.1-ALv2). See [LICENSE](LICENSE). You may use, copy, change and
+self-host Throttle for any purpose except a Competing Use (offering it, or
+something substantially like it, as a commercial product or service). Two
+years after each release, that release is also available under Apache 2.0.
+Releases up to and including 0.8.1 stay under the MIT License they shipped
+with.
