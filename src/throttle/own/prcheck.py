@@ -279,6 +279,9 @@ class Options:
     # job and fail the check when a job your model serves, or is ready to
     # serve, breaks it. Off by default: the document is unchanged.
     contract_gate: bool = False
+    # With the gate on: new optional fields, new tool arguments and new
+    # declared tools also fail it (diff_contract strict=True).
+    contract_strict: bool = False
 
 
 # Jobs the contract gate applies to: your model serves them or is ready to.
@@ -318,7 +321,7 @@ def run_check(root: Path, base_sites: Sequence[scan_mod.CallSite], head_sites: S
         breaking = [row["job"] for row in rows
                     if row["contract"]["gated"] and row["contract"]["status"] == "breaking"]
         doc["contract_gate"] = {"gated_actions": list(GATED_ACTIONS), "breaking_jobs": breaking,
-                                "passed": not breaking}
+                                "strict": options.contract_strict, "passed": not breaking}
     return doc
 
 
@@ -340,9 +343,10 @@ def contract_of(root: Path, change: JobChange, row: Mapping[str, Any], registry:
     now = head_traffic.get(change.job, []) if change.after else []
     old = base_traffic.get(change.before.job, []) if change.before else []
     basis = "current"
-    result = contract_mod.check_exchanges(root, now, candidate) if now else None
+    strict = options.contract_strict
+    result = contract_mod.check_exchanges(root, now, candidate, strict=strict) if now else None
     if (result is None or result["status"] == "no_data") and old:
-        result = contract_mod.check_exchanges(root, old, candidate)
+        result = contract_mod.check_exchanges(root, old, candidate, strict=strict)
         basis = "old version" if change.kind == CHANGED else "current"
     if result is None or result["status"] == "no_data":
         return {**base, "status": "no_data"}
@@ -814,6 +818,8 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
                         help=("also check each changed job's output contract (JSON fields, types, tool calls) "
                               "against your model's shadow answers; exit 6 when a job your model serves or is "
                               "ready to serve breaks it"))
+    parser.add_argument("--contract-strict", action="store_true",
+                        help="with --contract-gate: any contract change fails, new optional fields and tools too")
 
 
 def first_look_config(args: argparse.Namespace) -> fl.FirstLookConfig | None:
@@ -853,7 +859,8 @@ def handle(args: argparse.Namespace, *, transport: httpx.AsyncBaseTransport | No
     doc = run_check(root, base_sites, head_sites, base_ref=base_ref, head_ref=head_ref,
                     options=Options(candidate=args.candidate, first_look=look, owned=owned, prices=prices,
                                     transport=transport, max_first_looks=args.max_first_looks,
-                                    contract_gate=getattr(args, "contract_gate", False)))
+                                    contract_gate=getattr(args, "contract_gate", False),
+                                    contract_strict=getattr(args, "contract_strict", False)))
     markdown = render_markdown(doc)
     if args.markdown:
         args.markdown.parent.mkdir(parents=True, exist_ok=True)

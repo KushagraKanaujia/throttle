@@ -93,6 +93,13 @@ inputs:
       posted first.
     required: false
     default: "false"
+  contract-strict:
+    description: >-
+      Only used when contract-gate is true. "true" (default) fails on any
+      contract change, new fields and new tools included; "false" fails only
+      on breaking changes (missing fields, new types, a different shape).
+    required: false
+    default: "true"
   comment:
     description: Post or update the pull request comment (true or false).
     required: false
@@ -205,6 +212,7 @@ runs:
         IN_MAX_LOOKS: ${{ inputs.max-first-looks }}
         IN_PRICES: ${{ inputs.prices }}
         IN_CONTRACT_GATE: ${{ inputs.contract-gate }}
+        IN_CONTRACT_STRICT: ${{ inputs.contract-strict }}
       run: |
         out="$RUNNER_TEMP/throttle-pr"
         mkdir -p "$out"
@@ -226,7 +234,10 @@ runs:
         add --judge-key-env "$IN_JUDGE_KEY_ENV"
         add --candidate-key-env "$IN_CANDIDATE_KEY_ENV"
         add --prices "$IN_PRICES"
-        if [ "$IN_CONTRACT_GATE" = "true" ]; then args+=(--contract-gate); fi
+        if [ "$IN_CONTRACT_GATE" = "true" ]; then
+          args+=(--contract-gate)
+          if [ "$IN_CONTRACT_STRICT" = "true" ]; then args+=(--contract-strict); fi
+        fi
         rc=0
         "$THROTTLE_PR_BIN" "${args[@]}" || rc=$?
         # 6 = a job breaks its output contract (only with contract-gate). The

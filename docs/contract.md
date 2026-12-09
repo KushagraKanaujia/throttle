@@ -131,6 +131,10 @@ unchanged. With it:
 * the document gets `contract_gate: {gated_actions, breaking_jobs, passed}`,
 * the exit code is `6` when a **gated** job breaks its contract.
 
+Add `--contract-strict` to fail on any contract change: new optional fields,
+new tool arguments and new declared tools fail too (`strict` in
+`contract_gate`). It does nothing without `--contract-gate`.
+
 Gated jobs are the ones your model serves or is ready to serve: the action
 codes `move`, `measure` and `stays`. A job that stays on the API is shown
 but never fails the check. The gate never changes the action.
@@ -149,7 +153,12 @@ with no shadow answers says "no shadow answers yet" and does not fail.
     data-dir: .throttle-data            # restored by an earlier step
     candidate: qwen@vllm
     contract-gate: "true"
+    contract-strict: "true"             # the default: any change fails
 ```
+
+`contract-strict` defaults to `"true"` and only matters when
+`contract-gate` is `"true"`: the action then fails on any change to fields,
+types or tool calls. Set it to `"false"` to fail only on breaking changes.
 
 With `contract-gate: "true"` the action still writes and posts the comment,
 sets the output `contract-breaking` (`true` or `false`), and then fails the
