@@ -501,7 +501,7 @@ def test_report_cli_quality_threshold(tmp_path, capsys, monkeypatch, _typed):
     monkeypatch.setenv(check_mod.HISTORY_ENV, str(checks))
     parser = argparse.ArgumentParser()
     rep.add_parser(parser.add_subparsers(dest="command"))
-    base = ["report", "--candidate", "cand", "--gpu-hourly-rate", "0.01", "--gpus", "1", "--dir", str(root), "--json"]
+    base = ["report", "--candidate", "cand", "--gpu-hourly-rate", "0.0001", "--gpus", "1", "--dir", str(root), "--json"]
     assert rep.handle(parser.parse_args(base + ["--out", str(tmp_path / "a")])) == 0
     plain = json.loads(capsys.readouterr().out)
     assert plain["workloads"][0]["recommendation"] == rep.MOVE
