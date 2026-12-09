@@ -30,6 +30,6 @@ class TestOneBackend(unittest.IsolatedAsyncioTestCase):
         proxy._client = mock_client
         for model in ("model-a", "model-b", "model-c"):
             await proxy._make_backend_request({"model": model, "messages": [{"role": "user", "content": "t"}]},
-                                              {}, "t", is_streaming=False)
+                                              {}, is_streaming=False)
         urls = [call[0][0] for call in mock_client.post.call_args_list]
         self.assertEqual(urls, ["http://default-backend:7000/v1/chat/completions"] * 3)
