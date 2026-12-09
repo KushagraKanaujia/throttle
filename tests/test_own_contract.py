@@ -528,7 +528,7 @@ def test_pr_check_contract_strict_fails_a_new_field(tmp_path, capsys):
     doc = json.loads((tmp_path / "c.json").read_text())
     assert doc["contract_gate"]["strict"] is False
     assert [c["kind"] for c in doc["jobs"][0]["contract"]["changes"]] == ["new_field"]
-    code = pc.handle(_pr_args(repo, base, head, data, tmp_path, "--contract-gate", "--contract-strict"))
+    code = pc.handle(_pr_args(repo, base, head, data, tmp_path, "--contract-gate", "--strict"))
     assert code == ct.EXIT_BREAKING
     doc = json.loads((tmp_path / "c.json").read_text())
     assert doc["contract_gate"]["strict"] is True and doc["contract_gate"]["passed"] is False
@@ -538,7 +538,7 @@ def test_pr_check_contract_strict_fails_a_new_field(tmp_path, capsys):
 def test_pr_check_contract_strict_alone_changes_nothing(tmp_path, capsys):
     api, extra = '{"label": "bug"}', '{"label": "bug", "why": "crash"}'
     repo, base, head, data = _pr_world(tmp_path, extra, api=api)
-    assert pc.handle(_pr_args(repo, base, head, data, tmp_path, "--contract-strict")) == pc.EXIT_OK
+    assert pc.handle(_pr_args(repo, base, head, data, tmp_path, "--strict")) == pc.EXIT_OK
     doc = json.loads((tmp_path / "c.json").read_text())
     assert "contract_gate" not in doc and all("contract" not in row for row in doc["jobs"])
 
@@ -562,7 +562,7 @@ def test_action_has_an_opt_in_contract_gate_input():
     action = _action()
     assert EXISTING_INPUTS <= set(action["inputs"])
     assert action["inputs"]["contract-gate"]["default"] == "false"
-    assert action["inputs"]["contract-strict"]["default"] == "true"
+    assert action["inputs"]["contract-strict"]["default"] == "false"
     assert set(action["inputs"]) - EXISTING_INPUTS == {"contract-gate", "contract-strict"}
 
 
@@ -570,7 +570,7 @@ def _check_step(action) -> dict:
     return [s for s in action["runs"]["steps"] if s.get("id") == "check"][0]
 
 
-def _run_check_step(tmp_path: Path, gate: str, exit_code: int, strict: str = "true") -> tuple[int, list[str], str]:
+def _run_check_step(tmp_path: Path, gate: str, exit_code: int, strict: str = "false") -> tuple[int, list[str], str]:
     """Run the action's check step in bash with a fake throttle binary."""
     action = _action()
     step = _check_step(action)
@@ -608,15 +608,20 @@ def test_action_check_step_passes_the_flag_only_when_asked(tmp_path):
     assert code == 0 and "--contract-gate" in argv and "contract-breaking=false" in outputs
 
 
-def test_action_contract_strict_defaults_on_and_only_applies_with_the_gate(tmp_path):
+def test_action_contract_strict_defaults_off_and_only_applies_with_the_gate(tmp_path):
     step = _check_step(_action())
     assert step["env"]["IN_CONTRACT_STRICT"] == "${{ inputs.contract-strict }}"
-    _, argv, _ = _run_check_step(tmp_path / "gate", "true", 0)            # strict defaults to "true"
-    assert "--contract-gate" in argv and "--contract-strict" in argv
-    _, argv, _ = _run_check_step(tmp_path / "loose", "true", 0, strict="false")
-    assert "--contract-gate" in argv and "--contract-strict" not in argv
+    _, argv, _ = _run_check_step(tmp_path / "gate", "true", 0)            # strict defaults to "false"
+    assert "--contract-gate" in argv and "--strict" not in argv
+    _, argv, _ = _run_check_step(tmp_path / "strict", "true", 0, strict="true")
+    assert "--contract-gate" in argv and "--strict" in argv
     _, argv, _ = _run_check_step(tmp_path / "nogate", "false", 0, strict="true")
-    assert "--contract-gate" not in argv and "--contract-strict" not in argv
+    assert "--contract-gate" not in argv and "--strict" not in argv
+
+
+def test_pr_check_has_no_contract_strict_flag_any_more():
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["pr-check", "--base", "x", "--contract-strict"])
 
 
 def test_action_still_comments_then_fails_on_a_breaking_contract(tmp_path):
@@ -631,3 +636,54 @@ def test_action_still_comments_then_fails_on_a_breaking_contract(tmp_path):
     # any other failure still fails the step right away, as before
     code, _, _ = _run_check_step(tmp_path / "e", "true", 2)
     assert code == 2
+
+
+# ---------------------------------------------------------------------------
+# Saving the result (v0.9 save convention)
+# ---------------------------------------------------------------------------
+
+
+def _saved(root: Path) -> list[Path]:
+    return sorted((root / "results" / "contract").glob("*.json"))
+
+
+def test_contract_saves_one_result_by_default(tmp_path, capsys):
+    exchanges = _seed(tmp_path, r.PROVIDER_OPENAI)
+    label = _shadow_all(tmp_path, exchanges, "vllm", bad_reply)
+    code, out = _run(["--candidate", label, "--dir", str(tmp_path), "--json"], capsys)
+    assert code == ct.EXIT_BREAKING
+    printed = json.loads(out.out)                      # stdout stays pure JSON
+    files = _saved(tmp_path)
+    assert len(files) == 1
+    name = files[0].name
+    assert name.endswith(f"-{r.slug(label)}.json") and name[8] == "T" and name[15] == "Z"
+    saved = json.loads(files[0].read_text())
+    assert saved["schema"] == ct.CHECK_SCHEMA and saved["ts"].endswith("Z")
+    assert saved["groups"] == printed["groups"]
+    assert stat.S_IMODE(files[0].stat().st_mode) == 0o600
+    assert out.err.strip() == f"saved: {files[0]}"
+
+
+def test_contract_text_run_saves_too_and_stdout_is_unchanged(tmp_path, capsys):
+    exchanges = _seed(tmp_path, r.PROVIDER_ANTHROPIC)
+    label = _shadow_all(tmp_path, exchanges, "ollama", good_reply)
+    code, out = _run(["--candidate", label, "--dir", str(tmp_path)], capsys)
+    assert code == ct.EXIT_OK and out.out.startswith("Output contract:") and "saved:" not in out.out
+    assert len(_saved(tmp_path)) == 1
+
+
+def test_contract_out_and_no_save(tmp_path, capsys):
+    exchanges = _seed(tmp_path, r.PROVIDER_OPENAI)
+    label = _shadow_all(tmp_path, exchanges, "sglang", good_reply)
+    target = tmp_path / "elsewhere" / "c.json"
+    code, out = _run(["--candidate", label, "--dir", str(tmp_path), "--out", str(target)], capsys)
+    assert code == ct.EXIT_OK and _saved(tmp_path) == []
+    assert json.loads(target.read_text())["schema"] == ct.CHECK_SCHEMA
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600 and f"saved: {target}" in out.err
+    code, out = _run(["--candidate", label, "--dir", str(tmp_path), "--no-save"], capsys)
+    assert code == ct.EXIT_OK and _saved(tmp_path) == [] and "saved:" not in out.err
+
+
+def test_contract_saves_nothing_when_there_is_no_data(tmp_path, capsys):
+    assert _run(["--candidate", "nobody", "--dir", str(tmp_path)], capsys)[0] == ct.EXIT_USAGE
+    assert _saved(tmp_path) == []
