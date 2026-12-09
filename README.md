@@ -447,7 +447,26 @@ Coming in v0.9.0.
 ### Confidence score per switch
 
 <!-- F2:start -->
-Coming in v0.9.0.
+Before you move a workload type or a job, ask how sure the eval is.
+
+```bash
+throttle confidence --candidate qwen              # reads your latest eval; no model calls
+throttle confidence --candidate qwen --threshold 0.02 --json
+```
+
+For each switch it shows the number of items, the quality delta (judge: win +1,
+tie 0, loss -1; no judge: the check pass-rate gap) and its 95% CI from a seeded
+paired bootstrap. All of these are MEASURED on the requests you shadowed. The
+JSON, schema and tool call checks sit next to the judge. A good judge score
+never hides a failing check.
+
+It says NOT RECOMMENDED, with the reason, when the CI's low end is below
+`-threshold`, when there are too few items, or when any check is worse. Exit
+code 0 means at least one switch is recommended, 3 means none.
+
+Opt in elsewhere: `throttle eval --confidence` saves the score in the eval file.
+`throttle report --quality-threshold 0.05` turns a MOVE it refuses into NEEDS
+MORE DATA. Details: [docs/confidence.md](docs/confidence.md).
 <!-- F2:end -->
 
 ### Tool call health check
