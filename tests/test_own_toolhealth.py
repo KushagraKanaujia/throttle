@@ -85,7 +85,7 @@ def openai_answer(body: dict[str, Any]) -> dict[str, Any]:
     if calls:
         message["tool_calls"] = [
             {"id": f"call_{i}", "type": "function",
-             "function": {"name": name, "arguments": json.dumps(args)}}
+             "function": {"name": name, "arguments": json.dumps(copy.deepcopy(args))}}
             for i, (name, args) in enumerate(calls)
         ]
     finish = "tool_calls" if calls and not named else "stop"
@@ -99,7 +99,7 @@ def anthropic_answer(body: dict[str, Any]) -> dict[str, Any]:
     if text:
         content.append({"type": "text", "text": text})
     for i, (name, args) in enumerate(calls):
-        content.append({"type": "tool_use", "id": f"toolu_{i}", "name": name, "input": args})
+        content.append({"type": "tool_use", "id": f"toolu_{i}", "name": name, "input": copy.deepcopy(args)})
     return {"id": "msg_1", "type": "message", "role": "assistant", "content": content,
             "stop_reason": "tool_use" if calls else "end_turn",
             "usage": {"input_tokens": 50, "output_tokens": 10}}
