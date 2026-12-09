@@ -443,7 +443,38 @@ same function or file.
 ### Output contract check and CI gate
 
 <!-- F1:start -->
-Coming in v0.9.0.
+A cheaper model can write good answers and still break your app. Your code
+reads fields like `customer.email`, or expects a `lookup_order` tool call
+with an `order_id`. If the new model drops a field, changes a type, or
+answers in text where the API called a tool, the code fails.
+
+`throttle contract` learns the shape of the API's answers from your captured
+calls: JSON fields, their types, which ones are always there, and tool calls
+with their arguments. It learns the same from your model's shadow answers on
+the same calls, per job and per workload type, and lists what changed. It
+reads files only. It calls no model.
+
+```bash
+throttle shadow --candidate-url http://gpu-box:8000/v1 --candidate-model qwen2.5-7b --label qwen@vllm
+throttle contract --candidate qwen@vllm            # exit 0 same shape, 6 breaking, 2 no data
+throttle contract --candidate qwen@vllm --job app/orders.py::extract --json
+```
+
+A missing field, a new type, a missing tool or argument, or a new shape
+(text, JSON, tool calls) breaks. A new optional field is shown but only
+breaks with `--strict`. It works the same for OpenAI and Anthropic captures
+and any model you shadow (vLLM, SGLang, Ollama, LMDeploy, or an API model).
+
+In CI, `throttle pr-check --contract-gate` adds an output contract column and
+fails the check when a job your model serves, or is ready to serve, breaks
+it. Add `--strict` to fail on any change, new fields too. In the GitHub
+Action, set `contract-gate: "true"` (and `contract-strict: "true"` for any
+change). The comment still posts first. Off by default.
+
+Each `throttle contract` run saves its result to
+`~/.throttle/own/results/contract/<time>-<label>.json` (owner-only file).
+Use `--out PATH` to save it elsewhere or `--no-save` to skip it. Details:
+[docs/contract.md](docs/contract.md).
 <!-- F1:end -->
 
 ### Confidence score per switch
