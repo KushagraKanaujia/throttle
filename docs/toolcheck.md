@@ -34,9 +34,27 @@ Flags:
 | `--cases a,b` | run only these cases |
 | `--timeout S` | seconds per request (default 60) |
 | `--json` | print the `throttle.own.toolcheck/1` document |
+| `--dir DIR` | data directory for the saved result (default `~/.throttle/own`, or `$THROTTLE_OWN_DIR`) |
+| `--out PATH` | save the result to this file instead |
+| `--no-save` | do not save the result |
 
 Exit codes: `0` healthy, `7` problems found, `2` usage error or the target
 could not be tested (unreachable, key refused, wrong URL or model).
+
+## Saved results
+
+Every run saves its result, pass or fail, so you keep a history and the
+dashboard can read it. One file per run, never overwritten:
+
+```
+~/.throttle/own/results/toolcheck/<YYYYmmddTHHMMSSZ>-<target>-<model>.json
+```
+
+The file is the `throttle.own.toolcheck/1` document plus `"ts"` (ISO UTC
+time of the run). It is owner read/write only (0600) in an owner-only
+folder. The path is printed to stderr as `saved: <path>`, so `--json` stdout
+stays pure JSON. `--out PATH` writes there instead; `--no-save` skips it.
+Usage errors save nothing. `shadow --toolcheck` does not save.
 
 ## The cases
 

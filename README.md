@@ -467,6 +467,8 @@ streaming). It checks each answer and prints a fix for your stack, like
 `start vLLM with --enable-auto-tool-choice --tool-call-parser hermes`. Works
 for `openai`, `anthropic`, `vllm`, `sglang`, `ollama` and `lmdeploy`. Exit 0
 healthy, 7 problems found, 2 could not test. Add `--json` for a script.
+Each run is saved to `~/.throttle/own/results/toolcheck/` (`--out PATH` to
+choose the file, `--no-save` to skip).
 
 `throttle shadow --toolcheck` runs it first and skips tool-using requests on
 a failing candidate. Off by default. Details: [docs/toolcheck.md](docs/toolcheck.md).

@@ -37,6 +37,8 @@ import re
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import urlparse
 
@@ -878,6 +880,30 @@ def render(report: HealthReport) -> str:
     return "\n".join(lines)
 
 
+RESULTS_COMMAND = "toolcheck"
+
+
+def _file_stamp(now: datetime) -> str:
+    return now.strftime("%Y%m%dT%H%M%SZ")
+
+
+def save_result(doc: Mapping[str, Any], *, root: Path | None = None, out: Path | None = None,
+                now: datetime | None = None) -> Path:
+    """Save the result document plus ``ts`` (ISO UTC), mode 0600. Default path:
+    ``<root>/results/toolcheck/<YYYYmmddTHHMMSSZ>-<slug>.json``, one file per run."""
+    now = now or datetime.now(timezone.utc)
+    saved = {**doc, "ts": now.isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+    if out is not None:
+        path = Path(out).expanduser()
+    else:
+        folder = (root or records.default_root()) / "results" / RESULTS_COMMAND
+        name = records.slug(f"{doc.get('target', 'target')}-{doc.get('model', 'model')}")
+        path = folder / f"{_file_stamp(now)}-{name}.json"
+    records.ensure_private_dir(path.parent)
+    records.write_private_text(path, json.dumps(saved, indent=2, sort_keys=True) + "\n")
+    return path
+
+
 def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser(
         "toolcheck",
@@ -898,6 +924,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--cases", default=None, help=f"comma-separated subset of: {','.join(CASES)}")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per request (default 60)")
     parser.add_argument("--json", action="store_true", help=f"print the {SCHEMA_ID} document")
+    parser.add_argument("--dir", type=Path, default=None,
+                        help="data directory for the saved result (default ~/.throttle/own)")
+    parser.add_argument("--out", type=Path, default=None, metavar="PATH",
+                        help="save the result here instead of <dir>/results/toolcheck/")
+    parser.add_argument("--no-save", action="store_true", help="do not save the result")
 
 
 def handle(args: argparse.Namespace, *, transport: httpx.BaseTransport | None = None) -> int:
@@ -912,4 +943,11 @@ def handle(args: argparse.Namespace, *, transport: httpx.BaseTransport | None = 
         print(json.dumps(report.to_json(), indent=2, sort_keys=True))
     else:
         print(render(report))
+    if not args.no_save:
+        try:
+            path = save_result(report.to_json(), root=args.dir, out=args.out)
+        except OSError as exc:
+            print(f"throttle toolcheck: could not save the result: {exc}", file=sys.stderr)
+        else:
+            print(f"saved: {path}", file=sys.stderr)
     return report.exit_code
