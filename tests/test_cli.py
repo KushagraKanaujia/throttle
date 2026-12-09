@@ -10,6 +10,8 @@ import socket
 import stat
 import tempfile
 import unittest
+
+from throttle.own import cli as own_cli
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -422,6 +424,11 @@ class ParserAndPlanTests(unittest.TestCase):
                 "jobs",
                 "pr-check",
                 "pr-comment",
+            }
+            # v0.9 commands appear once their module lands (PLAN.md).
+            | {
+                name for name in ("contract", "confidence", "toolcheck", "drift")
+                if name in own_cli.commands()
             },
         )
 
