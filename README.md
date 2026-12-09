@@ -465,9 +465,14 @@ and any model you shadow (vLLM, SGLang, Ollama, LMDeploy, or an API model).
 
 In CI, `throttle pr-check --contract-gate` adds an output contract column and
 fails the check when a job your model serves, or is ready to serve, breaks
-it. Add `--contract-strict` to fail on any change, new fields too. In the GitHub
-Action, set `contract-gate: "true"`; there any change fails by default
-(`contract-strict`, default `"true"`). The comment still posts first. Off by default. Details: [docs/contract.md](docs/contract.md).
+it. Add `--strict` to fail on any change, new fields too. In the GitHub
+Action, set `contract-gate: "true"` (and `contract-strict: "true"` for any
+change). The comment still posts first. Off by default.
+
+Each `throttle contract` run saves its result to
+`~/.throttle/own/results/contract/<time>-<label>.json` (owner-only file).
+Use `--out PATH` to save it elsewhere or `--no-save` to skip it. Details:
+[docs/contract.md](docs/contract.md).
 <!-- F1:end -->
 
 ### Confidence score per switch

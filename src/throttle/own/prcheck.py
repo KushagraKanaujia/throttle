@@ -818,7 +818,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
                         help=("also check each changed job's output contract (JSON fields, types, tool calls) "
                               "against your model's shadow answers; exit 6 when a job your model serves or is "
                               "ready to serve breaks it"))
-    parser.add_argument("--contract-strict", action="store_true",
+    parser.add_argument("--strict", dest="contract_strict", action="store_true",
                         help="with --contract-gate: any contract change fails, new optional fields and tools too")
 
 

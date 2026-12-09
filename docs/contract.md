@@ -37,7 +37,7 @@ Result: BREAKING in 2 groups. Exit 6.
 ## Flags
 
 ```
-throttle contract --candidate LABEL [--job J] [--type T] [--strict] [--json] [--dir DIR]
+throttle contract --candidate LABEL [--job J] [--type T] [--strict] [--json] [--dir DIR] [--out PATH | --no-save]
 ```
 
 | Flag | Meaning |
@@ -48,6 +48,14 @@ throttle contract --candidate LABEL [--job J] [--type T] [--strict] [--json] [--
 | `--strict` | new optional fields and new tools also count as breaking |
 | `--json` | print the JSON document (schema `throttle.own.contract-check/1`) |
 | `--dir DIR` | Throttle data folder |
+| `--out PATH` | save the result document here instead of the default place |
+| `--no-save` | do not save the result document |
+
+**Saved results.** Every run that has something to compare saves its JSON
+document (the same one `--json` prints, with `schema` and `ts`) to
+`<dir>/results/contract/<UTC YYYYmmddTHHMMSSZ>-<candidate label>.json`,
+one file per run, mode 0600. It prints `saved: <path>` on stderr, so
+`--json` output on stdout stays pure JSON. A run with no data saves nothing.
 
 Exit codes: `0` compatible, `6` breaking, `2` usage error or nothing to
 compare (no shadow answers for the label, or none that pair with a captured
@@ -131,7 +139,7 @@ unchanged. With it:
 * the document gets `contract_gate: {gated_actions, breaking_jobs, passed}`,
 * the exit code is `6` when a **gated** job breaks its contract.
 
-Add `--contract-strict` to fail on any contract change: new optional fields,
+Add `--strict` to fail on any contract change: new optional fields,
 new tool arguments and new declared tools fail too (`strict` in
 `contract_gate`). It does nothing without `--contract-gate`.
 
@@ -153,12 +161,12 @@ with no shadow answers says "no shadow answers yet" and does not fail.
     data-dir: .throttle-data            # restored by an earlier step
     candidate: qwen@vllm
     contract-gate: "true"
-    contract-strict: "true"             # the default: any change fails
+    contract-strict: "false"            # the default: only breaking changes fail
 ```
 
-`contract-strict` defaults to `"true"` and only matters when
-`contract-gate` is `"true"`: the action then fails on any change to fields,
-types or tool calls. Set it to `"false"` to fail only on breaking changes.
+`contract-strict` defaults to `"false"` and only matters when
+`contract-gate` is `"true"`. Set it to `"true"` (it passes `--strict`) to
+fail on any change to fields, types or tool calls, new fields included.
 
 With `contract-gate: "true"` the action still writes and posts the comment,
 sets the output `contract-breaking` (`true` or `false`), and then fails the

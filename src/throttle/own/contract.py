@@ -577,6 +577,7 @@ def check_exchanges(root: Path | None, exchanges: Iterable[records.Exchange], ca
 
 def run_contract(root: Path | None, candidate: str, *, job: str | None = None, workload: str | None = None,
                  strict: bool = False, classify: Any = None) -> dict[str, Any]:
+    now = records.utc_now_iso()
     shadows = _latest(records.iter_shadow(candidate, root))
     items = pair_items(records.iter_exchanges(root), shadows, classify=classify)
     if job is not None:
@@ -594,7 +595,7 @@ def run_contract(root: Path | None, candidate: str, *, job: str | None = None, w
     }
     breaking = any(g["status"] == "breaking" for side in groups.values() for g in side.values())
     return {
-        "schema": CHECK_SCHEMA, "generated_at": records.utc_now_iso(), "candidate": candidate, "strict": strict,
+        "schema": CHECK_SCHEMA, "ts": now, "generated_at": now, "candidate": candidate, "strict": strict,
         "filters": {"job": job, "type": workload}, "items": len(items),
         "shadow_answers": len(shadows), "breaking": breaking, "groups": groups,
     }
@@ -664,6 +665,25 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--strict", action="store_true", help="new optional fields and new tools also break")
     parser.add_argument("--json", action="store_true", help="print JSON instead of text")
     parser.add_argument("--dir", type=Path, default=None, help="data directory (default ~/.throttle/own)")
+    parser.add_argument("--out", type=Path, default=None, metavar="PATH",
+                        help="save the result document here instead of <dir>/results/contract/")
+    parser.add_argument("--no-save", action="store_true", help="do not save the result document")
+
+
+def results_dir(root: Path) -> Path:
+    return root / "results" / "contract"
+
+
+def save_result(root: Path, doc: Mapping[str, Any], out: Path | None = None) -> Path:
+    """Write the result document (mode 0600): ``out``, else
+    ``<root>/results/contract/<UTC YYYYmmddTHHMMSSZ>-<candidate slug>.json``."""
+    if out is None:
+        stamp = records.parse_iso(doc["ts"]).strftime("%Y%m%dT%H%M%SZ")
+        out = results_dir(root) / f"{stamp}-{records.slug(str(doc['candidate']))}.json"
+    out = out.expanduser()
+    records.ensure_private_dir(out.parent)
+    records.write_private_text(out, json.dumps(doc, indent=2, sort_keys=True) + "\n")
+    return out
 
 
 def handle(args: argparse.Namespace, *, classify: Any = None) -> int:
@@ -683,4 +703,11 @@ def handle(args: argparse.Namespace, *, classify: Any = None) -> int:
         print(json.dumps(doc, indent=2, sort_keys=True))
     else:
         print(render_text(doc))
+    if not args.no_save:
+        try:
+            path = save_result(root, doc, args.out)
+        except OSError as exc:
+            print(f"throttle contract: could not save the result: {exc}", file=sys.stderr)
+        else:
+            print(f"saved: {path}", file=sys.stderr)
     return EXIT_BREAKING if doc["breaking"] else EXIT_OK

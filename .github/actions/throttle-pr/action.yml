@@ -95,11 +95,11 @@ inputs:
     default: "false"
   contract-strict:
     description: >-
-      Only used when contract-gate is true. "true" (default) fails on any
-      contract change, new fields and new tools included; "false" fails only
-      on breaking changes (missing fields, new types, a different shape).
+      Only used when contract-gate is true. "false" (default) fails only on
+      breaking changes (missing fields, new types, a different shape); "true"
+      fails on any contract change, new fields and new tools included.
     required: false
-    default: "true"
+    default: "false"
   comment:
     description: Post or update the pull request comment (true or false).
     required: false
@@ -236,7 +236,7 @@ runs:
         add --prices "$IN_PRICES"
         if [ "$IN_CONTRACT_GATE" = "true" ]; then
           args+=(--contract-gate)
-          if [ "$IN_CONTRACT_STRICT" = "true" ]; then args+=(--contract-strict); fi
+          if [ "$IN_CONTRACT_STRICT" = "true" ]; then args+=(--strict); fi
         fi
         rc=0
         "$THROTTLE_PR_BIN" "${args[@]}" || rc=$?
