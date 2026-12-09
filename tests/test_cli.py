@@ -2411,8 +2411,9 @@ class TopLevelHelpTest(unittest.TestCase):
         text = " ".join(self.help_text().split()).replace("single- tenant", "single-tenant")
         self.assertIn("OpenAI-compatible pass-through proxy for one team (single-tenant)", text)
 
-    def test_proxy_description_says_every_request_is_forwarded(self) -> None:
+    def test_proxy_description_says_requests_are_forwarded_and_deduped(self) -> None:
         text = " ".join(self.help_text("proxy").split())
         self.assertIn("Single tenant", text)
-        self.assertIn("forwards every request", text)
+        self.assertIn("forwards requests", text)
+        self.assertIn("--no-dedup", text)
         self.assertNotIn("cache", text.lower())

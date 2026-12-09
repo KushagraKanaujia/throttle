@@ -99,7 +99,7 @@ All tests should pass before submitting a pull request. The suite covers:
 - Manifest tampering detection
 - Saved run comparisons
 - Six-run golden protocol validation
-- Proxy pass-through behavior: every request is forwarded (unit tests)
+- Proxy pass-through behavior and in-flight request dedup (unit tests)
 - Proxy integration tests against live Ollama backend (skipped if Ollama unavailable)
 
 ## Building

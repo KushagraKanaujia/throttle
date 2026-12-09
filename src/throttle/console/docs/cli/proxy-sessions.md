@@ -8,7 +8,7 @@
 throttle proxy --backend-url http://localhost:11434 --port 8090
 ```
 
-An OpenAI-compatible server (`/v1/chat/completions`, `/health`) that sits in front of your inference server: change your client's base URL to it. Every request goes to the backend; the proxy stores no answers. `/health` returns `{"status": "ok", "backend_calls": N}`. Verified against Ollama; vLLM, SGLang and LMDeploy are expected to work but not yet verified through the proxy on a GPU.
+An OpenAI-compatible server (`/v1/chat/completions`, `/health`) that sits in front of your inference server: change your client's base URL to it. The proxy stores no answers. Concurrent identical non-streaming requests from the same caller (same key, or same `X-Throttle-Caller` header) share one backend call while it is in flight; errors reach every waiting client and nothing is kept afterwards. Turn this off with `--no-dedup`. `/health` returns `{"status": "ok", "backend_calls": N, "deduplicated_requests": M}`. Verified against Ollama; vLLM, SGLang and LMDeploy are expected to work but not yet verified through the proxy on a GPU.
 
 ## Agent session profiler
 
@@ -26,12 +26,14 @@ Records every turn's timing and token counts to `~/.throttle/sessions.db` and sh
 usage: throttle proxy [-h] --backend-url BACKEND_URL [--host HOST]
                       [--port PORT]
                       [--backend-timeout-seconds BACKEND_TIMEOUT_SECONDS]
-                      [--enable-session-tracking]
+                      [--no-dedup] [--enable-session-tracking]
 
 Start a lightweight HTTP pass-through proxy that sits in front of a real
-inference backend and forwards every request to it. Verified compatible with
-Ollama. Expected compatible with vLLM, SGLang, LMDeploy, and other OpenAI-
-compatible servers (GPU verification pending, see
+inference backend and forwards requests to it. It stores no answers;
+concurrent identical non-streaming requests from the same caller share one
+backend call while it is in flight (turn off with --no-dedup). Verified
+compatible with Ollama. Expected compatible with vLLM, SGLang, LMDeploy, and
+other OpenAI-compatible servers (GPU verification pending, see
 validation/gpu_backend_verification.sh). Single tenant: run one proxy per team
 or app. The Authorization, x-api-key, OpenAI-Organization and OpenAI-Project
 headers are forwarded as sent and never stored. Bound to 127.0.0.1, it only
@@ -48,6 +50,10 @@ options:
                         backend request timeout in seconds (default: 120.0).
                         NOTE: this value is not evidence-based; 30 seconds
                         risks killing cold model loads and long generations.
+  --no-dedup            send every request to the backend, even concurrent
+                        identical ones (default: concurrent identical non-
+                        streaming requests from the same caller share one
+                        backend call)
   --enable-session-tracking
                         enable agent session profiling (records to
                         ~/.throttle/sessions.db)

@@ -1,4 +1,5 @@
-"""`throttle proxy` is a plain pass-through: every request reaches the backend.
+"""`throttle proxy` is a pass-through: it stores no answers. Requests that do not
+overlap in time each reach the backend (in-flight dedup is in test_dedup.py).
 
 Offline: the backend is an httpx.MockTransport. The proxy speaks the
 OpenAI-compatible chat API, so it is tested against each self-hosted stack's
@@ -84,9 +85,9 @@ async def test_repeated_identical_requests_each_reach_the_backend(stack):
 
 
 @pytest.mark.parametrize("stack", STACKS)
-async def test_concurrent_identical_requests_are_not_merged(stack):
+async def test_concurrent_identical_requests_are_not_merged_with_dedup_off(stack):
     backend = Backend(stack, delay=0.05)
-    proxy = _proxy(backend)
+    proxy = _proxy(backend, enable_dedup=False)
     async with _front(proxy.app) as client:
         results = await asyncio.gather(
             *[client.post("/v1/chat/completions", json=CHAT, headers=AUTH) for _ in range(4)]
@@ -164,10 +165,10 @@ async def test_health_reports_backend_calls_and_nothing_about_a_cache():
     async with _front(proxy.app) as client:
         await client.post("/v1/chat/completions", json=CHAT, headers=AUTH)
         health = (await client.get("/health")).json()
-    assert health == {"status": "ok", "backend_calls": 1}
+    assert health == {"status": "ok", "backend_calls": 1, "deduplicated_requests": 0}
 
 
 def test_proxy_keeps_no_response_store():
     proxy = ProxyServer("http://backend.test")
-    for name in ("cache", "_inflight", "_caller_scope", "_extract_scope_key", "enable_cache"):
+    for name in ("cache", "_caller_scope", "_extract_scope_key", "enable_cache"):
         assert not hasattr(proxy, name)
