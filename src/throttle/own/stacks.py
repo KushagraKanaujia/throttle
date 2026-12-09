@@ -38,22 +38,22 @@ STACK_INFO: Mapping[str, StackInfo] = {
     "vllm": StackInfo(
         name="vllm", display="vLLM", default_port=8000, chat_path="/v1/chat/completions",
         tool_flags=("--enable-auto-tool-choice",), parser_flag="--tool-call-parser",
-        docs="https://docs.vllm.ai/en/latest/features/tool_calling.html",
+        docs="https://docs.vllm.ai/en/latest/features/tool_calling/",  # flags verified 2026-12-09 at this page
     ),
     "sglang": StackInfo(
         name="sglang", display="SGLang", default_port=30000, chat_path="/v1/chat/completions",
         parser_flag="--tool-call-parser",
-        docs="https://docs.sglang.ai/advanced_features/function_calling.html",
+        docs="https://docs.sglang.io/docs/advanced_features/tool_parser",  # verified 2026-12-09; SGLang has no --enable-auto-tool-choice
     ),
     "ollama": StackInfo(
         name="ollama", display="Ollama", default_port=11434, chat_path="/v1/chat/completions",
-        docs="https://ollama.com/blog/tool-support",
-        notes=("tool calling depends on the model's template; models without a tools template ignore tools",),
+        docs="https://github.com/ollama/ollama/blob/main/docs/template.mdx",  # .Tools template node; verified 2026-12-09
+        notes=("tool calling depends on the model's template; Ollama rejects tools (\"does not support tools\") for models whose template or parser has no tools support",),
     ),
     "lmdeploy": StackInfo(
         name="lmdeploy", display="LMDeploy", default_port=23333, chat_path="/v1/chat/completions",
         parser_flag="--tool-call-parser",
-        docs="https://lmdeploy.readthedocs.io/en/latest/llm/api_server_tools.html",
+        docs="https://lmdeploy.readthedocs.io/en/latest/llm/api_server_tools.html",  # verified 2026-12-09
     ),
 }
 
