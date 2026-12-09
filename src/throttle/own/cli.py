@@ -30,6 +30,16 @@ STAGES: dict[str, str] = {
     "jobs": "throttle.own.jobs",
     "pr-check": "throttle.own.prcheck",
     "pr-comment": "throttle.own.github",
+    # v0.9.0: each line below is owned by one feature branch (see PLAN.md).
+    # A module that does not exist yet is skipped by _available().
+    "contract": "throttle.own.contract",          # F1 output contract check
+    "confidence": "throttle.own.confidence",      # F2 confidence score per switch
+    "toolcheck": "throttle.own.toolhealth",       # F3 tool call health check
+    "drift": "throttle.own.drift",                # F4 drift watch
+    "selfhost": "throttle.own.selfhost",          # F5 self hosting pack
+    "savings-report": "throttle.own.savings_report",  # F6 verified savings report
+    "replay-logs": "throttle.own.logreplay",      # F7 trust kit: log replay
+    "adapt": "throttle.own.adapt",                # F8 prompt adaptation
 }
 
 

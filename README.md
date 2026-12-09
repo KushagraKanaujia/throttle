@@ -436,6 +436,56 @@ Vercel AI SDK (`generateText`, `streamText`, `generateObject`,
 literals, `+` of strings, `.format()`, or a name set to one of those in the
 same function or file.
 
+## Proof before you switch (v0.9)
+
+### Output contract check and CI gate
+
+<!-- F1:start -->
+Coming in v0.9.0.
+<!-- F1:end -->
+
+### Confidence score per switch
+
+<!-- F2:start -->
+Coming in v0.9.0.
+<!-- F2:end -->
+
+### Tool call health check
+
+<!-- F3:start -->
+Coming in v0.9.0.
+<!-- F3:end -->
+
+### Drift watch
+
+<!-- F4:start -->
+Coming in v0.9.0.
+<!-- F4:end -->
+
+### Self hosting pack
+
+<!-- F5:start -->
+Coming in v0.9.0.
+<!-- F5:end -->
+
+### Verified savings report
+
+<!-- F6:start -->
+Coming in v0.9.0.
+<!-- F6:end -->
+
+### Trust kit
+
+<!-- F7:start -->
+Coming in v0.9.0.
+<!-- F7:end -->
+
+### Prompt adaptation
+
+<!-- F8:start -->
+Coming in v0.9.0.
+<!-- F8:end -->
+
 ## How we keep numbers honest
 
 **Every number has a label.**
