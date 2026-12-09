@@ -453,7 +453,7 @@ def test_shadow_failures_are_counted_apart(tmp_path, capsys):
 # ---------------------------------------------------------------------------
 
 
-def _pr_world(tmp_path, reply: str):
+def _pr_world(tmp_path, reply: str, api: str = "bug"):
     """A triage job whose model changes in the PR and whose candidate passed
     its job eval ("Passed, measure cost"), with shadow answers on its calls."""
     repo = tmp_path / "repo"
@@ -461,7 +461,7 @@ def _pr_world(tmp_path, reply: str):
     head = commit_files(repo, {"app/triage.py": py_call("triage", TRIAGE, "{ticket}", model="gpt-4.1-mini")}, "model")
     data = tmp_path / "data"
     for i in range(5):
-        ex = captured("openai", "bug", job="app/triage.py::triage", user=f"ticket {i}")
+        ex = captured("openai", api, job="app/triage.py::triage", user=f"ticket {i}")
         ex.request["messages"][0]["content"] = TRIAGE
         ex.request["messages"][1]["content"] = f"ticket {i}"
         r.append_exchange(ex, data)
@@ -521,6 +521,28 @@ def test_pr_check_contract_gate_ignores_jobs_that_stay_on_the_api(tmp_path, caps
     assert doc["contract_gate"]["passed"] is True
 
 
+def test_pr_check_contract_strict_fails_a_new_field(tmp_path, capsys):
+    api, extra = '{"label": "bug"}', '{"label": "bug", "why": "crash"}'
+    repo, base, head, data = _pr_world(tmp_path, extra, api=api)
+    assert pc.handle(_pr_args(repo, base, head, data, tmp_path, "--contract-gate")) == pc.EXIT_OK
+    doc = json.loads((tmp_path / "c.json").read_text())
+    assert doc["contract_gate"]["strict"] is False
+    assert [c["kind"] for c in doc["jobs"][0]["contract"]["changes"]] == ["new_field"]
+    code = pc.handle(_pr_args(repo, base, head, data, tmp_path, "--contract-gate", "--contract-strict"))
+    assert code == ct.EXIT_BREAKING
+    doc = json.loads((tmp_path / "c.json").read_text())
+    assert doc["contract_gate"]["strict"] is True and doc["contract_gate"]["passed"] is False
+    assert doc["jobs"][0]["contract"]["breaking"][0]["kind"] == "new_field"
+
+
+def test_pr_check_contract_strict_alone_changes_nothing(tmp_path, capsys):
+    api, extra = '{"label": "bug"}', '{"label": "bug", "why": "crash"}'
+    repo, base, head, data = _pr_world(tmp_path, extra, api=api)
+    assert pc.handle(_pr_args(repo, base, head, data, tmp_path, "--contract-strict")) == pc.EXIT_OK
+    doc = json.loads((tmp_path / "c.json").read_text())
+    assert "contract_gate" not in doc and all("contract" not in row for row in doc["jobs"])
+
+
 # ---------------------------------------------------------------------------
 # The throttle-pr GitHub Action
 # ---------------------------------------------------------------------------
@@ -540,14 +562,15 @@ def test_action_has_an_opt_in_contract_gate_input():
     action = _action()
     assert EXISTING_INPUTS <= set(action["inputs"])
     assert action["inputs"]["contract-gate"]["default"] == "false"
-    assert set(action["inputs"]) - EXISTING_INPUTS == {"contract-gate"}
+    assert action["inputs"]["contract-strict"]["default"] == "true"
+    assert set(action["inputs"]) - EXISTING_INPUTS == {"contract-gate", "contract-strict"}
 
 
 def _check_step(action) -> dict:
     return [s for s in action["runs"]["steps"] if s.get("id") == "check"][0]
 
 
-def _run_check_step(tmp_path: Path, gate: str, exit_code: int) -> tuple[int, list[str], str]:
+def _run_check_step(tmp_path: Path, gate: str, exit_code: int, strict: str = "true") -> tuple[int, list[str], str]:
     """Run the action's check step in bash with a fake throttle binary."""
     action = _action()
     step = _check_step(action)
@@ -565,7 +588,8 @@ def _run_check_step(tmp_path: Path, gate: str, exit_code: int) -> tuple[int, lis
     env = {**os.environ, "THROTTLE_PR_BIN": str(fake), "RUNNER_TEMP": str(tmp_path), "GITHUB_WORKSPACE": str(tmp_path),
            "GITHUB_OUTPUT": str(tmp_path / "out.txt"), "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
            "BASE_SHA": "a" * 40, "HEAD_SHA": "b" * 40, "IN_JUDGE_PROVIDER": "openai", "IN_INPUTS": "8",
-           "IN_MAX_LOOKS": "5", "IN_CONTRACT_GATE": gate}
+           "IN_MAX_LOOKS": "5", "IN_CONTRACT_GATE": gate,
+           "IN_CONTRACT_STRICT": strict}
     for name in step["env"]:
         env.setdefault(name, "")
     done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], env=env,
@@ -582,6 +606,17 @@ def test_action_check_step_passes_the_flag_only_when_asked(tmp_path):
     assert code == 0 and "--contract-gate" not in argv and "changed-jobs=2" in outputs
     code, argv, outputs = _run_check_step(tmp_path / "on", "true", 0)
     assert code == 0 and "--contract-gate" in argv and "contract-breaking=false" in outputs
+
+
+def test_action_contract_strict_defaults_on_and_only_applies_with_the_gate(tmp_path):
+    step = _check_step(_action())
+    assert step["env"]["IN_CONTRACT_STRICT"] == "${{ inputs.contract-strict }}"
+    _, argv, _ = _run_check_step(tmp_path / "gate", "true", 0)            # strict defaults to "true"
+    assert "--contract-gate" in argv and "--contract-strict" in argv
+    _, argv, _ = _run_check_step(tmp_path / "loose", "true", 0, strict="false")
+    assert "--contract-gate" in argv and "--contract-strict" not in argv
+    _, argv, _ = _run_check_step(tmp_path / "nogate", "false", 0, strict="true")
+    assert "--contract-gate" not in argv and "--contract-strict" not in argv
 
 
 def test_action_still_comments_then_fails_on_a_breaking_contract(tmp_path):
