@@ -97,7 +97,8 @@ Output: ``<root>/evals/<run_id>.json``
                               "excluded": int},  # results without usage, not estimated
           "verdict": "BETTER" | "NO MATERIAL DIFFERENCE" | "WORSE" |
                      "INCONCLUSIVE" | "INSUFFICIENT DATA" | "CHECKS ONLY",
-          "reasons": [str]
+          "reasons": [str],
+          "confidence": {...}             # only with --confidence (throttle.own.confidence/1)
         }
       }
     }
@@ -665,8 +666,13 @@ def run_eval(
     judge_concurrency: int = 4,
     transport: httpx.AsyncBaseTransport | None = None,
     run_id: str | None = None,
+    confidence: bool = False,
 ) -> dict[str, Any]:
-    """Evaluate and write ``<root>/evals/<run_id>.json``; returns the document."""
+    """Evaluate and write ``<root>/evals/<run_id>.json``; returns the document.
+
+    ``confidence=True`` (``--confidence``) adds a ``confidence`` block to each
+    type (see :mod:`throttle.own.confidence`), with ``margin`` as its
+    threshold; the document is otherwise unchanged."""
 
     excluded: dict[str, int] = {}
     sets = build_eval_sets(root, candidate, classify=classify, only_ids=only_ids, excluded=excluded)
@@ -704,6 +710,13 @@ def run_eval(
             for kind, pairs in sets.items()
         },
     }
+    if confidence:
+        from . import confidence as confidence_mod
+
+        for kind, pairs in sets.items():
+            summary = document["types"][kind]
+            summary["confidence"] = confidence_mod.assess_pairs(
+                summary, pairs, threshold=margin, min_n=min_n).to_json()
     path = root / "evals" / f"{run_id}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -740,6 +753,9 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--min-n", type=int, default=30, help="minimum judged items per type (default 30)")
     parser.add_argument("--dir", type=Path, default=None, help="data directory (default ~/.throttle/own)")
     parser.add_argument("--json", action="store_true", help="print the result JSON")
+    parser.add_argument("--confidence", action="store_true",
+                        help="also write a confidence block per type (n, quality delta, 95%% CI, recommend or refuse; "
+                             "threshold = --margin). See `throttle confidence`")
 
 
 def _pct(count: int, total: int) -> str:
@@ -810,9 +826,15 @@ def handle(args: argparse.Namespace, *, classify: Classifier | None = None,
     document = run_eval(
         root, args.candidate, judge_config=config, budget=budget, margin=args.margin,
         min_n=args.min_n, classify=classify, judge_concurrency=args.judge_concurrency, transport=transport,
+        confidence=bool(getattr(args, "confidence", False)),
     )
     if args.json:
         print(json.dumps(document, indent=2, sort_keys=True))
     else:
         print(render_table(document))
+        for kind, t in document["types"].items():
+            block = t.get("confidence")
+            if block:
+                print(f"{kind}: confidence " + ("recommends the switch" if block["recommend"]
+                                                 else f"refuses the switch: {block['refusal']}"))
     return 0
