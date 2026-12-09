@@ -523,17 +523,36 @@ def test_check_models_flags_deprecated_baseline(tmp_path):
     assert [a["kind"] for a in doc["alerts"]] == ["model_deprecated"] and doc["exit_code"] == 8
 
 
-def test_bundled_deprecations_file_is_sourced():
+OFFICIAL_HOSTS = {
+    "platform.openai.com", "developers.openai.com",      # OpenAI deprecations page (old URL redirects to new)
+    "docs.anthropic.com", "docs.claude.com",             # Anthropic docs hosts
+    "platform.claude.com",                               # where both Anthropic docs hosts redirect today
+}
+
+
+def test_bundled_deprecations_every_row_has_an_official_source_and_checked_date():
     data = json.loads((REPO / "src" / "throttle" / "own" / "deprecations.json").read_text())
-    assert data["schema"] == "throttle.own.deprecations/1" and "verify" in data["note"].lower()
+    assert data["schema"] == "throttle.own.deprecations/1" and "verif" in data["note"].lower()
     assert data["entries"]
-    official = ("https://developers.openai.com/", "https://platform.claude.com/")
+    seen = set()
     for e in data["entries"]:
-        assert e["provider"] in PROVIDERS and e["model"]
+        assert e["provider"] in PROVIDERS and e["model"], e
+        assert (e["provider"], e["model"]) not in seen, e
+        seen.add((e["provider"], e["model"]))
         date.fromisoformat(e["shutdown_date"])
         date.fromisoformat(e["checked"])
-        assert e["source"].startswith(official)
+        url = httpx.URL(e["source"])
+        assert url.scheme == "https" and url.host in OFFICIAL_HOSTS, e
+        assert ("openai" in url.host) == (e["provider"] == "openai"), e
     assert dr.load_deprecations() == data["entries"]
+
+
+def test_bundled_past_shutdown_alerts_as_already_shut_down():
+    entries = dr.load_deprecations()
+    [past] = dr.deprecation_alerts([("openai", "gpt-4.5-preview")], entries=entries, today=date(2026, 12, 9))
+    assert "already shut down on 2025-07-14" in past["message"] and past["days_left"] < 0
+    [soon] = dr.deprecation_alerts([("anthropic", "claude-opus-4-5")], entries=entries, today=date(2026, 12, 9))
+    assert "2027-01-22 (44 days left)" in soon["message"]
 
 
 # ---------------------------------------------------------------------------

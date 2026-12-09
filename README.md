@@ -480,8 +480,8 @@ throttle drift run nightly --if-changed \
 It alerts when a verdict falls, a check's pass rate drops below the saved
 range (95% CI, MEASURED), candidate errors go up, the server stops listing the
 model, or a model you use has a provider shutdown date. Shutdown dates come
-from the providers' deprecation pages, copied by hand (check the date in the
-file). Slack alerts are off unless you pass `--webhook-url-env`. A cron example
+from the providers' official deprecation pages. Each row has its source
+link and the date it was checked (2026-12-09). Slack alerts are off unless you pass `--webhook-url-env`. A cron example
 is in [examples/drift-workflow.yml](examples/drift-workflow.yml). Details:
 [docs/drift.md](docs/drift.md).
 <!-- F4:end -->

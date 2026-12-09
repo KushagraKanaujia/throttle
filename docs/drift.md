@@ -146,17 +146,27 @@ runner needs to reach your model server. Plain cron works the same way:
 
 ## deprecations.json
 
-`src/throttle/own/deprecations.json` lists models with a shutdown date. Each
-entry has the provider, model id, shutdown date, the date it was announced,
-the provider's suggested replacement, the source URL (the provider's official
-deprecation page) and the date it was checked. Matching is by exact model id:
-the requested model, and the newest response `model` seen for it (so a dated
-snapshot behind an alias is caught too). Self-hosted candidates are not
-matched.
+`src/throttle/own/deprecations.json` lists chat and text models with a
+shutdown date: 107 rows (OpenAI and Anthropic), every one checked by hand
+against the provider's official deprecation page on 2026-12-09. Each row has
+the provider, model id, shutdown date (OpenAI "Shutdown date", Anthropic
+"Retirement date"), the date it was announced, the provider's suggested
+replacement, the `source` URL of the page it came from, and the `checked`
+date.
 
-The dates were copied by hand. Providers change these pages; check the
-`checked` date and the source before you rely on a date. Dates are for the
-provider's own API, not Azure, Bedrock or Vertex.
+Rows include models that are already shut down. Throttle compares the date
+with today: a past date alerts as "already shut down on ...", a future one as
+"shuts down on ... (N days left)". Both alert (exit 8).
+
+Matching is by exact model id: the requested model, and the newest response
+`model` seen for it (so a dated snapshot behind an alias is caught too).
+Self-hosted candidates are not matched. Not listed: models with no announced
+date (for example `claude-mythos-preview`), and OpenAI shutdowns on or before
+2024-01-04. Audio, realtime, image, embedding and moderation models are left
+out.
+
+Providers change these pages. Check the `checked` date before you rely on a
+row. Dates are for the provider's own API, not Azure, Bedrock or Vertex.
 
 ## JSON
 
