@@ -86,7 +86,7 @@ python3 -m pytest tests/test_proxy.py -v
 
 All 6 tests pass. They verify:
 1. An exact repeat reaches the backend again (the proxy stores no answers)
-2. Concurrent identical requests each reach the backend
+2. Concurrent identical requests are coalesced: every client gets an answer, and backend calls plus deduplicated requests add up to the number sent
 3. Streaming responses come back as SSE chunks with content
 4. A backend 404 propagates with its status, every time
 5. A real external HTTP client gets backend answers and `/health` counts both backend calls

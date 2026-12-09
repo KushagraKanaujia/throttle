@@ -721,7 +721,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="OpenAI-compatible pass-through proxy for one team (single-tenant)",
         description=(
             "Start a lightweight HTTP pass-through proxy that sits in front of a "
-            "real inference backend and forwards every request to it. Verified "
+            "real inference backend and forwards requests to it. It stores no "
+            "answers; concurrent identical non-streaming requests from the same "
+            "caller share one backend call while it is in flight (turn off with "
+            "--no-dedup). Verified "
             "compatible with Ollama. Expected compatible with vLLM, SGLang, "
             "LMDeploy, and other OpenAI-compatible servers (GPU verification pending, "
             "see validation/gpu_backend_verification.sh). "
@@ -758,6 +761,16 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=120.0,
         help="backend request timeout in seconds (default: 120.0). NOTE: this value is not evidence-based; 30 seconds risks killing cold model loads and long generations.",
+    )
+    proxy.add_argument(
+        "--no-dedup",
+        dest="enable_dedup",
+        action="store_false",
+        help=(
+            "send every request to the backend, even concurrent identical ones "
+            "(default: concurrent identical non-streaming requests from the same "
+            "caller share one backend call)"
+        ),
     )
     proxy.add_argument(
         "--enable-session-tracking",
@@ -2121,6 +2134,7 @@ def _handle_proxy(args: argparse.Namespace) -> int:
     print(f"Starting Throttle proxy server on {args.host}:{args.port}")
     print(f"Backend: {args.backend_url}")
     print(f"Backend timeout: {args.backend_timeout_seconds}s")
+    print(f"Request dedup: {'on' if args.enable_dedup else 'off (--no-dedup)'}")
     print(f"Session tracking: {args.enable_session_tracking}")
     if args.enable_session_tracking:
         print(f"  Database: ~/.throttle/sessions.db")
@@ -2137,6 +2151,7 @@ def _handle_proxy(args: argparse.Namespace) -> int:
         backend_timeout_seconds=args.backend_timeout_seconds,
         enable_session_tracking=args.enable_session_tracking,
         host=args.host,
+        enable_dedup=args.enable_dedup,
     )
 
     try:

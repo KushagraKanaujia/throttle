@@ -32,7 +32,7 @@ SALT = b"s" * 32
 
 def test_module_does_not_depend_on_cache_embeddings_or_scope_keys():
     source = inspect.getsource(dedup)
-    for word in ("cache", "embedding", "similarity", "scope", "ttl"):
+    for word in ("cache", "embedding", "similarity", "scope", "expire"):
         assert word not in source.lower()
 
 

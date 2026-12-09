@@ -1,8 +1,10 @@
 """Throttle Proxy: OpenAI-compatible pass-through proxy for LLM inference backends.
 
 This module provides a lightweight HTTP proxy server that sits in front of a
-real inference backend and forwards every /v1/chat/completions request to it.
-It stores no answers: each request reaches the backend.
+real inference backend and forwards /v1/chat/completions requests to it.
+It stores no answers. Concurrent identical non-streaming requests from the same
+caller share one backend call while it is in flight (see dedup.py; turn off
+with enable_dedup=False / --no-dedup).
 
 Verified compatible with Ollama. Expected compatible with vLLM, SGLang, LMDeploy,
 and other OpenAI-compatible servers (GPU verification pending).
@@ -24,6 +26,7 @@ callers.
 import asyncio
 import ipaddress
 import json
+import secrets
 import time
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Dict, Optional
@@ -31,6 +34,8 @@ from typing import Any, AsyncIterator, Dict, Optional
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse, JSONResponse
+
+from . import dedup
 
 # Headers that identify the caller. They are forwarded to the backend as they
 # came and never stored.
@@ -65,7 +70,8 @@ def _host_name(header: str) -> str:
 
 
 class ProxyServer:
-    """OpenAI-compatible pass-through proxy: every request goes to the backend."""
+    """OpenAI-compatible pass-through proxy. Stores no answers; coalesces
+    concurrent identical requests per caller unless ``enable_dedup`` is False."""
 
     def __init__(
         self,
@@ -77,6 +83,7 @@ class ProxyServer:
         session_db_path: Optional[str] = None,
         lifespan=None,
         bind_host: Optional[str] = None,
+        enable_dedup: bool = True,
     ):
         """``bind_host``: the address the server listens on. When it is a
         loopback address, requests whose Host header is not a loopback name
@@ -86,6 +93,10 @@ class ProxyServer:
         self._host_guard = bind_host is not None and is_loopback_host(bind_host)
         self.backend_timeout_seconds = backend_timeout_seconds
         self.enable_session_tracking = enable_session_tracking
+        self.enable_dedup = enable_dedup
+        # Per-process salt for the caller hash; the hash never leaves memory.
+        self._dedup_salt = secrets.token_bytes(32)
+        self._coalescer = dedup.Coalescer()
 
         # Session tracking (optional)
         self._session_tracker = None
@@ -138,7 +149,11 @@ class ProxyServer:
 
     async def health(self):
         """Health check endpoint."""
-        return {"status": "ok", "backend_calls": self._backend_calls}
+        return {
+            "status": "ok",
+            "backend_calls": self._backend_calls,
+            "deduplicated_requests": self._coalescer.coalesced,
+        }
 
     @staticmethod
     def _forward_headers(headers: Any) -> Dict[str, str]:
@@ -323,15 +338,26 @@ class ProxyServer:
         task.add_done_callback(_done)
 
     async def chat_completions(self, request: Request):
-        """Handle /v1/chat/completions: forward to the backend, return its answer."""
+        """Handle /v1/chat/completions: forward to the backend, return its answer.
+
+        Concurrent identical requests from the same caller share one backend
+        call (dedup.py) unless dedup is off."""
         start_time = time.perf_counter()
         started_at_wall = time.time()  # wall-clock arrival, for session gap timing
         request_body = await request.json()
         is_streaming = request_body.get("stream", False)
+        headers = self._forward_headers(request.headers)
+
+        def call():
+            return self._make_backend_request(request_body, headers, is_streaming)
+
+        key = None
+        if self.enable_dedup and dedup.eligible(request_body):
+            caller = dedup.caller_identity(request.headers, self._dedup_salt)
+            if caller is not None:
+                key = dedup.request_key(request.method, request.url.path, request_body, caller)
         try:
-            response_data = await self._make_backend_request(
-                request_body, self._forward_headers(request.headers), is_streaming
-            )
+            response_data = await (self._coalescer.run(key, call) if key else call())
         except httpx.TimeoutException:
             return JSONResponse(status_code=504, content={"error": "Backend request timed out"})
         except httpx.HTTPStatusError as e:
@@ -354,6 +380,7 @@ def create_app(
     enable_session_tracking: bool = False,
     session_db_path: Optional[str] = None,
     host: Optional[str] = "127.0.0.1",
+    enable_dedup: bool = True,
 ) -> FastAPI:
     """Factory function to create a proxy app.
 
@@ -379,6 +406,7 @@ def create_app(
         session_db_path=session_db_path,
         lifespan=lifespan,
         bind_host=host,
+        enable_dedup=enable_dedup,
     )
 
     return proxy.app
