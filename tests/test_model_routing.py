@@ -21,7 +21,6 @@ class TestModelRouting(unittest.IsolatedAsyncioTestCase):
 
         proxy = ProxyServer(
             backend_url="http://default-backend:7000",
-            enable_cache=False,  # Disable cache to ensure backend calls
             model_backends=model_backends,
         )
 
@@ -66,10 +65,10 @@ class TestModelRouting(unittest.IsolatedAsyncioTestCase):
 
         # Execute
         response_a = await proxy._make_backend_request(
-            request_a, {}, "test prompt", is_streaming=False
+            request_a, {}, is_streaming=False
         )
         response_b = await proxy._make_backend_request(
-            request_b, {}, "test prompt", is_streaming=False
+            request_b, {}, is_streaming=False
         )
 
         # Verify: Check that correct URLs were called
@@ -98,7 +97,6 @@ class TestModelRouting(unittest.IsolatedAsyncioTestCase):
 
         proxy = ProxyServer(
             backend_url="http://default-backend:7000",
-            enable_cache=False,
             model_backends=model_backends,
         )
 
@@ -117,7 +115,7 @@ class TestModelRouting(unittest.IsolatedAsyncioTestCase):
         }
 
         await proxy._make_backend_request(
-            request_a, {}, "test prompt", is_streaming=False
+            request_a, {}, is_streaming=False
         )
 
         # Verify: URL called should be default, not backend-a
@@ -141,7 +139,6 @@ class TestModelRouting(unittest.IsolatedAsyncioTestCase):
 
         proxy = ProxyServer(
             backend_url="http://default-backend:7000",
-            enable_cache=False,
             model_backends=model_backends,
         )
 
@@ -156,7 +153,7 @@ class TestModelRouting(unittest.IsolatedAsyncioTestCase):
         }
 
         await proxy._make_backend_request(
-            request_c, {}, "test prompt", is_streaming=False
+            request_c, {}, is_streaming=False
         )
 
         # Verify: Should use default backend

@@ -389,38 +389,12 @@ def _add_manifest_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_cache_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--enable-cache",
-        action="store_true",
-        help="Enable similarity-based semantic caching to bypass API requests"
-    )
-    parser.add_argument(
-        "--cache-ttl-seconds",
-        type=_positive_float,
-        default=3600.0,
-        help="Time-to-live for cached responses in seconds"
-    )
-    parser.add_argument(
-        "--cache-max-size",
-        type=_positive_int,
-        default=1000,
-        help="Maximum number of items to hold in the cache (FIFO eviction)"
-    )
-    parser.add_argument(
-        "--cache-similarity-threshold",
-        type=_positive_float,
-        default=0.85,
-        help="Jaccard similarity threshold [0.0 - 1.0] for a cache hit"
-    )
-
 def _add_run_options(parser: argparse.ArgumentParser) -> None:
     _add_endpoint_options(parser)
     _add_cost_options(parser)
     _add_workload_options(parser)
     _add_safety_options(parser)
     _add_manifest_options(parser)
-    _add_cache_options(parser)
 
 
 def _server_root_url(value: str) -> str:
@@ -744,18 +718,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     proxy = subparsers.add_parser(
         "proxy",
-        help="OpenAI-compatible caching proxy for one team (single-tenant)",
+        help="OpenAI-compatible pass-through proxy for one team (single-tenant)",
         description=(
-            "Start a lightweight HTTP proxy that sits in front of a real inference "
-            "backend and caches responses using semantic similarity matching. "
-            "Verified compatible with Ollama. Expected compatible with vLLM, SGLang, "
+            "Start a lightweight HTTP pass-through proxy that sits in front of a "
+            "real inference backend and forwards every request to it. Verified "
+            "compatible with Ollama. Expected compatible with vLLM, SGLang, "
             "LMDeploy, and other OpenAI-compatible servers (GPU verification pending, "
             "see validation/gpu_backend_verification.sh). "
-            "Single tenant: run one proxy per team or app. Cached answers are kept "
-            "apart per caller (a hash of Authorization, x-api-key, OpenAI-Organization "
-            "and OpenAI-Project); a request with no Authorization or x-api-key header "
-            "is never cached and always goes to the backend. Bound to 127.0.0.1, it "
-            "only answers loopback Host names."
+            "Single tenant: run one proxy per team or app. The Authorization, "
+            "x-api-key, OpenAI-Organization and OpenAI-Project headers are "
+            "forwarded as sent and never stored. Bound to 127.0.0.1, it only "
+            "answers loopback Host names."
         ),
     )
     proxy.add_argument(
@@ -779,52 +752,6 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=8080,
         help="proxy server port (default: 8080)",
-    )
-    proxy.add_argument(
-        "--enable-cache",
-        action="store_true",
-        help="enable semantic similarity caching",
-    )
-    proxy.add_argument(
-        "--cache-ttl-seconds",
-        type=float,
-        default=3600.0,
-        help="cache entry TTL in seconds (default: 3600)",
-    )
-    proxy.add_argument(
-        "--cache-max-size",
-        type=int,
-        default=1000,
-        help="maximum cache entries (default: 1000)",
-    )
-    proxy.add_argument(
-        "--cache-similarity-threshold",
-        type=float,
-        default=0.85,
-        help="Jaccard similarity threshold (0.0-1.0, default: 0.85)",
-    )
-    embeddings_group = proxy.add_mutually_exclusive_group()
-    embeddings_group.add_argument(
-        "--enable-embeddings",
-        action="store_true",
-        help="enable ONNX semantic embedding tier (requires embeddings extra); default: OFF",
-    )
-    embeddings_group.add_argument(
-        "--no-embeddings",
-        action="store_true",
-        help="force disable embeddings even if extra is installed",
-    )
-    proxy.add_argument(
-        "--embedding-threshold",
-        type=float,
-        default=0.95,
-        help="semantic embedding similarity threshold (0.0-1.0, default: 0.95)",
-    )
-    proxy.add_argument(
-        "--embedding-max-entries-scanned",
-        type=int,
-        default=256,
-        help="maximum cache entries scanned for embedding match (default: 256)",
     )
     proxy.add_argument(
         "--backend-timeout-seconds",
@@ -1154,10 +1081,6 @@ def _build_config(
         allow_unknown_cost=args.allow_unknown_cost,
         allow_insecure_http=args.allow_insecure_http,
         evidence_source=getattr(args, "evidence_source", "unverified_endpoint"),
-        enable_cache=getattr(args, "enable_cache", False),
-        cache_ttl_seconds=getattr(args, "cache_ttl_seconds", 3600.0),
-        cache_max_size=getattr(args, "cache_max_size", 1000),
-        cache_similarity_threshold=getattr(args, "cache_similarity_threshold", 0.85),
     )
 
     try:
@@ -1297,50 +1220,25 @@ def _print_run(report: Mapping[str, Any], output: Path) -> None:
     else:
         print("Throttle BENCHMARK — repeated measured blocks")
 
-    # Check if cache is enabled to adjust table format
-    cache_enabled = report.get("run_totals", {}).get("cache_enabled", False)
-
-    if cache_enabled:
-        print(
-            " condition              valid  grade   requests  GPU tok/s  cache hits   p95 e2e   p95 TTFT  SLO goodput"
-        )
-    else:
-        print(
-            " condition              valid  grade   requests  block-mean tok/s   p95 e2e   p95 TTFT  SLO goodput"
-        )
+    print(
+        " condition              valid  grade   requests  block-mean tok/s   p95 e2e   p95 TTFT  SLO goodput"
+    )
 
     for item in report["conditions"]:
         condition = item["condition"]
         metrics = item.get("metrics") or {}
         slo = metrics.get("slo_goodput")
-
-        if cache_enabled:
-            # Show GPU throughput and cache hit count
-            cache_hits = metrics.get("cache_hit_count", 0)
-            print(
-                f" {condition['id']:<22} "
-                f"{'yes' if item.get('valid') else 'NO':>5}  "
-                f"{'yes' if item.get('decision_grade') else 'no':>5}  "
-                f"{item.get('request_counts', {}).get('valid', 0):>4}/"
-                f"{item.get('request_counts', {}).get('attempted', 0):<4}  "
-                f"{_metric(metrics.get('block_mean_output_tokens_per_second')):>9}  "
-                f"{cache_hits:>10}  "
-                f"{_metric((metrics.get('e2e_latency_ms') or {}).get('p95')):>9}  "
-                f"{_metric((metrics.get('ttft_ms') or {}).get('p95')):>9}  "
-                f"{_metric((slo or {}).get('requests_per_second')):>11}"
-            )
-        else:
-            print(
-                f" {condition['id']:<22} "
-                f"{'yes' if item.get('valid') else 'NO':>5}  "
-                f"{'yes' if item.get('decision_grade') else 'no':>5}  "
-                f"{item.get('request_counts', {}).get('valid', 0):>4}/"
-                f"{item.get('request_counts', {}).get('attempted', 0):<4}  "
-                f"{_metric(metrics.get('block_mean_output_tokens_per_second')):>16}  "
-                f"{_metric((metrics.get('e2e_latency_ms') or {}).get('p95')):>9}  "
-                f"{_metric((metrics.get('ttft_ms') or {}).get('p95')):>9}  "
-                f"{_metric((slo or {}).get('requests_per_second')):>11}"
-            )
+        print(
+            f" {condition['id']:<22} "
+            f"{'yes' if item.get('valid') else 'NO':>5}  "
+            f"{'yes' if item.get('decision_grade') else 'no':>5}  "
+            f"{item.get('request_counts', {}).get('valid', 0):>4}/"
+            f"{item.get('request_counts', {}).get('attempted', 0):<4}  "
+            f"{_metric(metrics.get('block_mean_output_tokens_per_second')):>16}  "
+            f"{_metric((metrics.get('e2e_latency_ms') or {}).get('p95')):>9}  "
+            f"{_metric((metrics.get('ttft_ms') or {}).get('p95')):>9}  "
+            f"{_metric((slo or {}).get('requests_per_second')):>11}"
+        )
         if item.get("decision_ineligible_reasons"):
             print("   evidence note: " + ", ".join(item["decision_ineligible_reasons"]))
     best = report.get("best_tested", {})
@@ -2203,11 +2101,10 @@ def _handle_golden_report(args: argparse.Namespace) -> int:
 
 
 def _handle_proxy(args: argparse.Namespace) -> int:
-    """Start the caching proxy server."""
+    """Start the pass-through proxy server."""
     try:
         import uvicorn
         from .proxy import create_app
-        from . import embeddings
     except ImportError as e:
         print(
             f"Error: FastAPI and uvicorn are required for proxy mode: {e}",
@@ -2219,49 +2116,15 @@ def _handle_proxy(args: argparse.Namespace) -> int:
         )
         return EXIT_FAILED
 
-    # Resolve embeddings: only enabled if explicitly requested with --enable-embeddings
-    enable_embeddings_resolved = False
-    if args.no_embeddings:
-        enable_embeddings_resolved = False
-    elif args.enable_embeddings:
-        enable_embeddings_resolved = True
-
     # The proxy appends /v1/chat/completions itself; accept a /v1 base too.
     args.backend_url = _server_root_url(args.backend_url)
     print(f"Starting Throttle proxy server on {args.host}:{args.port}")
     print(f"Backend: {args.backend_url}")
     print(f"Backend timeout: {args.backend_timeout_seconds}s")
-    print(f"Cache enabled: {args.enable_cache}")
     print(f"Session tracking: {args.enable_session_tracking}")
     if args.enable_session_tracking:
         print(f"  Database: ~/.throttle/sessions.db")
         print(f"  View sessions: throttle sessions")
-    if args.enable_cache:
-        print(f"  TTL: {args.cache_ttl_seconds}s")
-        print(f"  Max size: {args.cache_max_size}")
-        print(f"  Similarity threshold: {args.cache_similarity_threshold}")
-
-        # Startup diagnostics for embeddings
-        if enable_embeddings_resolved and embeddings.EMBEDDINGS_AVAILABLE:
-            if embeddings.is_model_available():
-                # State a: embeddings active
-                print(f"  Embeddings: ACTIVE (model: sentence-transformers/all-MiniLM-L6-v2)")
-            else:
-                # State a2: packages present but the model could not load
-                print(
-                    "  Embeddings: REQUESTED BUT MODEL UNAVAILABLE "
-                    f"({embeddings.get_load_error()}) - Jaccard only"
-                )
-        elif enable_embeddings_resolved and not embeddings.EMBEDDINGS_AVAILABLE:
-            # State b: requested but extra missing
-            print(f"  Embeddings: REQUESTED BUT UNAVAILABLE")
-            print(f"    Install with: pip install 'throttle-pro[embeddings]'")
-        elif not enable_embeddings_resolved:
-            # State c: disabled by explicit request or not applicable
-            if args.no_embeddings:
-                print(f"  Embeddings: DISABLED (explicit --no-embeddings)")
-            else:
-                print(f"  Embeddings: OFF (Jaccard lexical matching only)")
     print()
     print(f"Health endpoint: http://{args.host}:{args.port}/health")
     print(f"Chat completions: http://{args.host}:{args.port}/v1/chat/completions")
@@ -2271,13 +2134,6 @@ def _handle_proxy(args: argparse.Namespace) -> int:
 
     app = create_app(
         backend_url=args.backend_url,
-        enable_cache=args.enable_cache,
-        cache_ttl_seconds=args.cache_ttl_seconds,
-        cache_max_size=args.cache_max_size,
-        cache_similarity_threshold=args.cache_similarity_threshold,
-        enable_embeddings=enable_embeddings_resolved,
-        embedding_threshold=args.embedding_threshold,
-        embedding_max_entries_scanned=args.embedding_max_entries_scanned,
         backend_timeout_seconds=args.backend_timeout_seconds,
         enable_session_tracking=args.enable_session_tracking,
         host=args.host,
