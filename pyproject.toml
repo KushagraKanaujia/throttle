@@ -46,7 +46,7 @@ throttle = [
 ]
 
 [project.optional-dependencies]
-# Embeddings for semantic cache tier (optional)
+# Embeddings for `throttle workloads --embed` prompt clustering (optional)
 embeddings = [
     "onnxruntime>=1.16.0,<2",
     "tokenizers>=0.15.0,<1",

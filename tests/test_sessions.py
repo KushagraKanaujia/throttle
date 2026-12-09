@@ -528,7 +528,6 @@ async def test_proxy_records_sessions_end_to_end(temp_db):
 
     proxy = ProxyServer(
         "http://backend.invalid",
-        enable_cache=False,
         enable_session_tracking=True,
         session_db_path=str(temp_db),
     )

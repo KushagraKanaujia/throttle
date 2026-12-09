@@ -115,7 +115,7 @@ capture ──► workloads ──► shadow ──► eval ──► report ─
 | Shadow | How does your own model answer the same requests? |
 | Eval | Is it as good, per kind of work? |
 | Report | What should move, and what does that save? |
-| Route | Serve it from your model, with fallback. What did it save? |
+| Route | Switch a job to your model, with fallback. What did it save? |
 | Refresh | Is the next open model better than the one you run? |
 
 Every command keeps its data in `~/.throttle/own` (or `$THROTTLE_OWN_DIR`).
@@ -252,26 +252,28 @@ hour, so the report never prices your model below `--gpu-hourly-rate` x
 
 ### 6. Route
 
-When eval says a kind of work is as good or better, approve it and turn on
-routing:
+You switch one AI job at a time: one call in your code (see
+[Jobs follow the code](#jobs-follow-the-code)). When its job eval says your
+model is as good or better, approve it and serve it:
 
 ```sh
-throttle route approve --type extraction --candidate qwen72b@vllm \
+throttle jobs approve app/invoices.py::read_invoice --candidate qwen72b@vllm \
     --url http://gpu-box:8000/v1 --model Qwen/Qwen2.5-72B-Instruct
 throttle capture --route
 ```
 
-`approve` is refused unless the latest eval for that candidate said BETTER or
-NO MATERIAL DIFFERENCE for that kind. `--canary 0.1` serves only 10% of it.
-`throttle route list` shows the routes and `throttle route revoke --type
-extraction` stops one on the next request.
+`approve` is refused unless the newest job eval for that candidate said
+BETTER or NO MATERIAL DIFFERENCE for exactly this version of the call.
+`throttle jobs undo JOB` sends it back to the API on the next request.
 
-With `--route`, capture types each request and sends approved kinds to your
-model. The answer comes back in the format your client expects (OpenAI or
-Anthropic), with the header `x-throttle-served-by: owned`. Anything doubtful
-falls back to the API with the original request: a connection error, a
-timeout, an HTTP error, an empty or cut-off answer, invalid JSON, a schema
-failure, or a tool call that is unknown or has bad arguments.
+With `--route`, capture sends the calls of switched jobs to your model.
+Everything else goes to the API. Throttle does not pick a model per request:
+there are no routes by kind of work and no canary share. The answer comes
+back in the format your client expects (OpenAI or Anthropic), with the
+header `x-throttle-served-by: owned`. Anything doubtful falls back to the API
+with the original request: a connection error, a timeout, an HTTP error, an
+empty or cut-off answer, invalid JSON, a schema failure, or a tool call that
+is unknown or has bad arguments.
 
 ```sh
 throttle route savings --month 2026-11 --gpu-hourly-rate 2.49 --gpus 2
@@ -405,8 +407,8 @@ throttle jobs list | log JOB | undo JOB | pin JOB | unpin JOB | lessons
   your model only while the request still matches the version it was
   approved on: every readable prompt template, the model, tools and JSON
   mode. Anything else goes to the API. A changed call is never moved silently.
-- Once a job is tracked, only its own state decides where it runs. Workload
-  type routes apply to traffic that is not a tracked job.
+- Only a switched job is served by your model. Traffic that is not a
+  switched job goes to the API.
 - Every fallback and every judged loss of a job is saved to
   `~/.throttle/own/jobs/lessons/` with the API's answer and your model's
   answer. Nothing trains on them yet; they are kept for the fine-tune loop.
@@ -541,9 +543,10 @@ expensive end of that check's confidence interval. The realized-savings
 number comes only from requests your model actually served. Requests that fell back to the
 API are already on your API bill and are not counted as savings.
 
-**Forced routes are never counted.** `route approve --force` skips the
-passing eval. Those routes are marked FORCED everywhere, shown on their own
-line in `route savings`, and never counted in the net.
+**Forced routes are never counted.** `route approve --force` (removed in
+0.9.0) skipped the passing eval. If an older ledger has requests from such a
+route, `route savings` shows them on their own line, marked FORCED, and never
+counts them in the net. `jobs approve` has no force.
 
 **Prompt caching is counted against us.** When we price what the API would
 have charged, we use the share of input the API served from its prompt cache
@@ -651,14 +654,14 @@ the results go here.
 - **Owned routes do not truly stream.** When a client asks for a stream and
   your model serves it, Throttle waits for the full answer and replays it as
   a short stream. Time to first token is the full answer time.
-- **Routing types a request before the answer exists.** That can differ from
-  what `throttle workloads` says later. For example, classification needs a
-  short answer, which before the call can only be read from a small
-  `max_tokens`.
-- **A failed owned answer adds latency.** Each routed request tries your
+- **The savings statement labels each request's kind before the answer
+  exists.** That label only groups the statement's rows and prompt-cache
+  history; it never decides where a request goes. It can differ from what
+  `throttle workloads` says later.
+- **A failed owned answer adds latency.** Each request of a switched job tries your
   model first. A fallback waits for that try (up to the timeout) before the
   API call.
-- **Requests with images, `n` > 1, or no messages are never routed.**
+- **Requests with images, `n` > 1, or no messages are never served by your model.**
   Anthropic `thinking`, `cache_control` and `tool_choice` are not sent to
   your model.
 - **An LLM judge is not ground truth.** We run it both ways round and
