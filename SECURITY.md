@@ -53,6 +53,32 @@ Include in your report:
 
 **Supply chain.** Releases go to PyPI through trusted publishing (OIDC), so no upload token is stored, and the release workflow pins every action by SHA. Pin your install and the GitHub Action to a full commit SHA. The capture proxy sees your API keys in flight, so run only code you have pinned.
 
+### Verifying a release
+
+Each release has, on its GitHub release page, the wheel, the sdist, a CycloneDX SBOM (`throttle-pro-<version>.cdx.json`) and a signed build provenance bundle. PyPI also stores attestations for the uploaded files.
+
+1. Check that a file was built by this repository's release workflow (needs the GitHub CLI):
+
+   ```bash
+   pip download throttle-pro==0.9.0 --no-deps -d dl
+   gh attestation verify dl/throttle_pro-0.9.0-py3-none-any.whl --repo KushagraKanaujia/throttle
+   ```
+
+   Offline, with the bundle from the release page: add `--bundle throttle-pro-v0.9.0.provenance.sigstore.jsonl`.
+
+2. Pin what you verified, so later installs get the same bytes:
+
+   ```bash
+   sha256sum dl/throttle_pro-0.9.0-py3-none-any.whl
+   # requirements.txt
+   throttle-pro==0.9.0 --hash=sha256:<that hash>
+   pip install --require-hashes -r requirements.txt
+   ```
+
+   `--require-hashes` needs a hash on every line, dependencies included; `pip-compile --generate-hashes` or `uv pip compile --generate-hashes` writes such a file.
+
+3. Read the SBOM to see every package and version a clean install contains.
+
 ### Security Best Practices for Users
 
 1. **Never commit credentials**: Throttle sanitizes reports, but operators must never include credentials in CLI arguments or metadata
