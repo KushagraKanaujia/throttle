@@ -35,7 +35,7 @@ pip install "git+https://github.com/KushagraKanaujia/throttle@v0.8.0"
 
 | Extra | Install | What it adds |
 | --- | --- | --- |
-| `embeddings` | `pip install "throttle-pro[embeddings]==0.8.0"` | `throttle workloads --embed` (similarity clusters) and the opt-in semantic tier of the caching proxy. |
+| `embeddings` | `pip install "throttle-pro[embeddings]==0.8.0"` | `throttle workloads --embed` (similarity clusters). |
 
 ## Check your setup
 

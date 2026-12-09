@@ -4,9 +4,12 @@ import httpx
 import pytest
 
 from throttle.cli import build_parser
+from throttle.own import jobs
 from throttle.own import records as r
 from throttle.own import route as rt
 from throttle.own.capture import AnthropicStreamAssembler, OpenAIStreamAssembler, SSEParser, create_capture_app
+
+from own_job_helpers import py_call, sites_for, write_job_eval
 
 OPENAI = "https://api.openai.test"
 ANTHROPIC = "https://api.anthropic.test"
@@ -58,26 +61,32 @@ def api_respond(request):
     return httpx.Response(200, json=API_OPENAI_ANSWER)
 
 
-def write_eval(root, label, verdicts, *, ts="2026-10-27T10:00:00.000Z", run_id=None, model="qwen-72b"):
-    run_id = run_id or f"eval-{ts[:13]}-{label}"
-    doc = {"schema": "throttle.own.eval/1", "run_id": run_id, "ts": ts, "candidate": label,
-           "candidate_model": model, "types": {k: {"verdict": v} for k, v in verdicts.items()}}
-    (root / "evals").mkdir(parents=True, exist_ok=True)
-    (root / "evals" / f"{run_id}.json").write_text(json.dumps(doc))
-    return run_id
+SYSTEM = "You are the helpful assistant for the Throttle route tests."
+JOB = "app/answer.py::answer"
 
 
-def approve_type(root, kind, **kw):
-    write_eval(root, "qwen", {kind: "NO MATERIAL DIFFERENCE"})
-    route, check = rt.approve(root, kind, "qwen", OWNED_URL, "qwen-72b", **kw)
-    assert route is not None, check.reason
-    return route
+def job_site(model=INCUMBENT_OPENAI, *, tools=False, json_mode=False, path="app/answer.py"):
+    """One AI call in a tiny code base: a job the tests switch."""
+    extra = (", response_format={'type': 'json_object'}" if json_mode else "") + (", tools=TOOLS" if tools else "")
+    [site] = sites_for({path: py_call("answer", SYSTEM, "{text}", model=model, extra=extra)})
+    return site
 
 
-def make_app(root, owned_respond, *, api=api_respond, seed=0, router=None):
+def approve_job(root, *, model=INCUMBENT_OPENAI, tools=False, json_mode=False, api_key_env=None, path="app/answer.py"):
+    """Switch a job to the owned model through the real gate: a passing job eval, then `jobs approve`."""
+    site = job_site(model, tools=tools, json_mode=json_mode, path=path)
+    others = [e.call_site for e in jobs.load_registry(root).values() if e.status != jobs.RETIRED and e.job != site.job]
+    jobs.sync(root, others + [site])
+    write_job_eval(root, site.job, "NO MATERIAL DIFFERENCE", site, model="qwen-72b")
+    entry, reason = jobs.approve_job(root, site.job, "qwen", OWNED_URL, "qwen-72b", api_key_env=api_key_env)
+    assert entry is not None, reason
+    return entry
+
+
+def make_app(root, owned_respond, *, api=api_respond, router=None):
     upstream = Recorder(api)
     owned = Recorder(owned_respond)
-    router = router or rt.Router(root, transport=httpx.MockTransport(owned), seed=seed)
+    router = router or rt.Router(root, transport=httpx.MockTransport(owned))
     app = create_capture_app(OPENAI, ANTHROPIC, redaction=r.REDACTION_OFF, root=root, salt="s",
                              client=httpx.AsyncClient(transport=httpx.MockTransport(upstream)), router=router)
     return app, upstream, owned
@@ -97,7 +106,8 @@ async def post(app, path, body, headers=None):
 
 
 def chat_request(**extra):
-    return {"model": INCUMBENT_OPENAI, "messages": [{"role": "user", "content": "hello there, how are you"}], **extra}
+    return {"model": INCUMBENT_OPENAI, "messages": [{"role": "system", "content": SYSTEM},
+                                                    {"role": "user", "content": "hello there, how are you"}], **extra}
 
 
 def captured(root):
@@ -109,60 +119,89 @@ def ledger(root):
 
 
 # ---------------------------------------------------------------------------
-# approve / list / revoke
+# Removed: per-request routing (workload-type routes, canary sampling)
 # ---------------------------------------------------------------------------
 
 
-def test_approve_refused_without_eval_and_with_failing_verdict(tmp_path):
-    route, check = rt.approve(tmp_path, "chat", "qwen", OWNED_URL, "qwen-72b")
-    assert route is None and "no eval run" in check.reason
-    write_eval(tmp_path, "qwen", {"chat": "WORSE"})
-    route, check = rt.approve(tmp_path, "chat", "qwen", OWNED_URL, "qwen-72b")
-    assert route is None and "WORSE" in check.reason
-    assert not rt.routes_path(tmp_path).exists()
+@pytest.mark.parametrize("argv", [
+    ["route", "approve", "--type", "chat", "--candidate", "qwen", "--url", OWNED_URL, "--model", "qwen-72b"],
+    ["route", "approve", "--type", "chat", "--candidate", "qwen", "--url", OWNED_URL, "--model", "qwen-72b",
+     "--canary", "0.1"],
+    ["route", "list"],
+    ["route", "revoke", "--type", "chat"],
+    ["jobs", "approve", JOB, "--candidate", "qwen", "--url", OWNED_URL, "--model", "qwen-72b", "--canary", "0.1"],
+])
+def test_type_routes_and_canary_are_gone_from_the_cli(argv, capsys):
+    with pytest.raises(SystemExit) as exc:
+        build_parser().parse_args(argv)
+    assert exc.value.code == 2
 
 
-def test_approve_uses_latest_eval_run_and_checks_model(tmp_path):
-    write_eval(tmp_path, "qwen", {"chat": "BETTER"}, ts="2026-10-01T00:00:00.000Z")
-    write_eval(tmp_path, "qwen", {"chat": "INCONCLUSIVE"}, ts="2026-10-20T00:00:00.000Z")
-    write_eval(tmp_path, "other", {"chat": "BETTER"}, ts="2026-10-25T00:00:00.000Z")
-    route, check = rt.approve(tmp_path, "chat", "qwen", OWNED_URL, "qwen-72b")
-    assert route is None and "INCONCLUSIVE" in check.reason
-    run = write_eval(tmp_path, "qwen", {"chat": "BETTER"}, ts="2026-10-26T00:00:00.000Z")
-    route, _ = rt.approve(tmp_path, "chat", "qwen", OWNED_URL, "other-model")
-    assert route is None
-    route, _ = rt.approve(tmp_path, "chat", "qwen", OWNED_URL, "qwen-72b", canary=0.1)
-    assert route.approved_eval_run_id == run and not route.forced
-    stored = json.loads(rt.routes_path(tmp_path).read_text())
-    assert stored["chat"]["mode"] == "canary" and stored["chat"]["canary_rate"] == 0.1
-    assert set(stored["chat"]) >= {"candidate_label", "url", "model", "api_key_env", "approved_at",
-                                   "approved_eval_run_id", "mode", "canary_rate", "forced"}
+def test_route_keeps_only_the_savings_statement(capsys):
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["route", "--help"])
+    out = capsys.readouterr().out
+    assert "savings" in out
+    for gone in ("route approve", "{approve", "revoke", "list", "canary", "workload type"):
+        assert gone not in out, gone
+    args = build_parser().parse_args(["route", "savings", "--gpu-hourly-rate", "1", "--gpus", "1"])
+    assert args.route_action == "savings"
+    args = build_parser().parse_args(["jobs", "approve", JOB, "--candidate", "qwen", "--url", OWNED_URL,
+                                      "--model", "qwen-72b", "--api-key-env", "K"])
+    assert args.job == JOB and not hasattr(args, "canary")
 
 
-def test_force_marks_route_forced_and_it_shows_loudly(tmp_path, capsys):
-    parser = build_parser()
-    base = ["route", "--dir", str(tmp_path), "approve", "--type", "chat", "--candidate", "qwen",
-            "--url", OWNED_URL, "--model", "qwen-72b"]
-    from throttle.own.cli import dispatch
+def test_type_route_api_is_gone():
+    for name in ("approve", "revoke", "check_approval", "load_routes", "save_routes",
+                 "routes_path", "MODE_CANARY", "APPROVE_DESCRIPTION"):
+        assert not hasattr(rt, name), name
+    router = rt.Router(".")
+    for name in ("routes", "sampled"):
+        assert not hasattr(router, name), name
+    with pytest.raises(TypeError):
+        rt.Router(".", seed=1)
+    assert "canary_rate" not in rt.Route.__dataclass_fields__
+    # Kept for paid add-ons that import them from throttle.own.route.
+    for name in ("avoided_cost", "cache_shares", "ledger_path", "ledger_entry", "savings_statement",
+                 "render_statement", "latest_eval", "month_hours", "parse_month"):
+        assert callable(getattr(rt, name)), name
 
-    assert dispatch(parser.parse_args(base)) == 1
-    assert "refused" in capsys.readouterr().err
-    assert dispatch(parser.parse_args(base + ["--force"])) == 0
-    assert "FORCED" in capsys.readouterr().out
-    assert rt.load_routes(tmp_path)["chat"].forced is True
-    assert dispatch(parser.parse_args(["route", "--dir", str(tmp_path), "list"])) == 0
-    assert "FORCED" in capsys.readouterr().out
-    assert any("FORCED" in line for line in rt.Router(tmp_path).describe())
+
+async def test_traffic_that_is_not_a_switched_job_always_goes_to_the_api(tmp_path):
+    # A routes.json left over from an older Throttle is never read: no type,
+    # however it is classified, picks a model on its own.
+    (tmp_path / "routes.json").write_text(json.dumps({"chat": {
+        "candidate_label": "qwen", "url": OWNED_URL, "model": "qwen-72b", "mode": "live", "forced": False}}))
+    app, upstream, owned = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()))
+    resp = await post(app, "/v1/chat/completions", chat_request())
+    assert resp.json() == API_OPENAI_ANSWER and "x-throttle-served-by" not in resp.headers
+    assert owned.seen == [] and len(upstream.seen) == 1
+    [exchange] = captured(tmp_path)
+    assert exchange.served_by == r.SERVED_API and not exchange.fallback and exchange.route_reason is None
+    assert exchange.workload_type == "chat"     # still labelled, for the savings statement's cache history
 
 
-def test_revoke_cli(tmp_path, capsys):
-    approve_type(tmp_path, "chat")
-    from throttle.own.cli import dispatch
+async def test_a_job_approved_with_the_old_canary_is_not_served_until_approved_again(tmp_path):
+    approve_job(tmp_path)
+    registry = jobs.load_registry(tmp_path)
+    registry[JOB].route.update({"mode": "canary", "canary_rate": 0.5})
+    jobs.save_registry(tmp_path, registry)
+    assert any("canary" in line and "jobs approve" in line for line in rt.Router(tmp_path).describe())
+    app, upstream, owned = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()))
+    for _ in range(5):
+        await post(app, "/v1/chat/completions", chat_request())
+    assert owned.seen == [] and len(upstream.seen) == 5
+    approve_job(tmp_path)
+    resp = await post(app, "/v1/chat/completions", chat_request())
+    assert resp.headers.get("x-throttle-served-by") == "owned"
 
-    args = build_parser().parse_args(["route", "revoke", "--dir", str(tmp_path), "--type", "chat"])
-    assert dispatch(args) == 0
-    assert rt.load_routes(tmp_path) == {}
-    assert dispatch(args) == 1
+
+def test_describe_lists_the_switched_jobs(tmp_path):
+    assert "no job is switched" in " ".join(rt.Router(tmp_path).describe())
+    approve_job(tmp_path)
+    text = "\n".join(rt.Router(tmp_path).describe())
+    assert JOB in text and "qwen-72b" in text and OWNED_URL in text
+    assert "falls back to the API" in text or "goes to the API" in text
 
 
 def test_capture_has_route_flag():
@@ -177,7 +216,7 @@ def test_capture_has_route_flag():
 
 
 async def test_openai_request_served_by_owned_model(tmp_path):
-    approve_type(tmp_path, "chat")
+    approve_job(tmp_path)
     app, upstream, owned = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()))
     resp = await post(app, "/v1/chat/completions", chat_request(temperature=0.2),
                       headers={"authorization": "Bearer sk-secret"})
@@ -201,12 +240,12 @@ async def test_openai_request_served_by_owned_model(tmp_path):
 
 async def test_anthropic_tool_call_mapped_to_tool_use(tmp_path, monkeypatch):
     monkeypatch.setenv("OWNED_KEY", "owned-secret")
-    approve_type(tmp_path, "agent", api_key_env="OWNED_KEY")
+    approve_job(tmp_path, model=INCUMBENT_ANTHROPIC, tools=True, api_key_env="OWNED_KEY")
     call = {"id": "call_1", "type": "function", "function": {"name": "get_weather", "arguments": '{"city": "SF"}'}}
     app, upstream, owned = make_app(
         tmp_path, lambda req: httpx.Response(200, json=owned_answer("", tool_calls=[call], finish="tool_calls")))
     request = {
-        "model": INCUMBENT_ANTHROPIC, "max_tokens": 500, "system": "You help.",
+        "model": INCUMBENT_ANTHROPIC, "max_tokens": 500, "system": SYSTEM,
         "tools": [{"name": "get_weather", "description": "w", "input_schema": {"type": "object"}},
                   {"name": "get_time", "description": "t", "input_schema": {"type": "object"}}],
         "messages": [{"role": "user", "content": "weather in SF?"}],
@@ -218,7 +257,7 @@ async def test_anthropic_tool_call_mapped_to_tool_use(tmp_path, monkeypatch):
     assert body["usage"] == {"input_tokens": 1000, "output_tokens": 200}
     assert owned.seen[0].headers["authorization"] == "Bearer owned-secret"
     sent = json.loads(owned.bodies[0])
-    assert sent["messages"][0] == {"role": "system", "content": "You help."}
+    assert sent["messages"][0] == {"role": "system", "content": SYSTEM}
     assert {t["function"]["name"] for t in sent["tools"]} == {"get_weather", "get_time"}
     assert upstream.seen == []
     [exchange] = captured(tmp_path)
@@ -233,7 +272,7 @@ def parse_stream(raw: bytes, assembler):
 
 
 async def test_openai_stream_is_synthesized(tmp_path):
-    approve_type(tmp_path, "chat")
+    approve_job(tmp_path)
     long_text = "word " * 120
     app, upstream, _ = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer(long_text)))
     resp = await post(app, "/v1/chat/completions", chat_request(stream=True, stream_options={"include_usage": True}))
@@ -252,11 +291,11 @@ async def test_openai_stream_is_synthesized(tmp_path):
 
 
 async def test_anthropic_stream_is_synthesized_with_tool_use(tmp_path):
-    approve_type(tmp_path, "agent")
+    approve_job(tmp_path, model=INCUMBENT_ANTHROPIC, tools=True)
     call = {"id": "call_9", "type": "function", "function": {"name": "lookup", "arguments": '{"q": 1}'}}
     app, _, _ = make_app(tmp_path, lambda req: httpx.Response(
         200, json=owned_answer("Let me look.", tool_calls=[call], finish="tool_calls")))
-    request = {"model": INCUMBENT_ANTHROPIC, "max_tokens": 300, "stream": True,
+    request = {"model": INCUMBENT_ANTHROPIC, "max_tokens": 300, "stream": True, "system": SYSTEM,
                "tools": [{"name": "lookup", "input_schema": {"type": "object"}}, {"name": "other", "input_schema": {}}],
                "messages": [{"role": "user", "content": "find it"}]}
     resp = await post(app, "/v1/messages", request, headers={"anthropic-version": "2023-06-01"})
@@ -297,7 +336,7 @@ FALLBACKS = [
 
 @pytest.mark.parametrize("reason,kind,request_body,owned_respond", FALLBACKS, ids=[f[0] for f in FALLBACKS])
 async def test_fallback_forwards_request_unchanged(tmp_path, reason, kind, request_body, owned_respond):
-    approve_type(tmp_path, kind)
+    approve_job(tmp_path, tools=kind == "agent", json_mode=kind == "extraction")
     app, upstream, owned = make_app(tmp_path, owned_respond)
     raw = json.dumps(request_body).encode()
     async with front(app) as client:
@@ -318,7 +357,7 @@ async def test_fallback_forwards_request_unchanged(tmp_path, reason, kind, reque
 
 async def test_missing_owned_key_falls_back(tmp_path, monkeypatch):
     monkeypatch.delenv("NOPE_KEY", raising=False)
-    approve_type(tmp_path, "chat", api_key_env="NOPE_KEY")
+    approve_job(tmp_path, api_key_env="NOPE_KEY")
     app, upstream, owned = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()))
     resp = await post(app, "/v1/chat/completions", chat_request())
     assert resp.json() == API_OPENAI_ANSWER and owned.seen == []
@@ -326,7 +365,7 @@ async def test_missing_owned_key_falls_back(tmp_path, monkeypatch):
 
 
 async def test_stream_fallback_passes_upstream_stream_through(tmp_path):
-    approve_type(tmp_path, "chat")
+    approve_job(tmp_path)
     chunks = [b'data: {"id":"c","choices":[{"index":0,"delta":{"content":"api"}}]}\n\n', b"data: [DONE]\n\n"]
 
     def api(request):
@@ -357,20 +396,12 @@ async def test_router_exception_falls_back_to_api(tmp_path):
     assert exchange.fallback and exchange.route_reason == "router_error: RuntimeError"
 
 
-async def test_corrupt_routes_file_falls_back(tmp_path):
-    rt.routes_path(tmp_path).write_text("{not json")
-    app, upstream, _ = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()))
-    resp = await post(app, "/v1/chat/completions", chat_request())
-    assert resp.json() == API_OPENAI_ANSWER
-    assert captured(tmp_path)[0].route_reason.startswith("router_error")
-
-
-async def test_unrouted_type_and_images_go_to_api(tmp_path):
-    approve_type(tmp_path, "extraction")
+async def test_other_versions_of_the_call_and_images_go_to_api(tmp_path):
+    approve_job(tmp_path, json_mode=True)
     app, upstream, owned = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()))
     await post(app, "/v1/chat/completions", chat_request())
     image = {"model": INCUMBENT_OPENAI, "response_format": {"type": "json_object"}, "messages": [
-        {"role": "user", "content": [{"type": "text", "text": "x"}, {"type": "image_url", "image_url": {"url": "u"}}]}]}
+        {"role": "system", "content": SYSTEM}, {"role": "user", "content": [{"type": "text", "text": "x"}, {"type": "image_url", "image_url": {"url": "u"}}]}]}
     await post(app, "/v1/chat/completions", image)
     assert owned.seen == [] and len(upstream.seen) == 2
     exchanges = captured(tmp_path)
@@ -379,51 +410,27 @@ async def test_unrouted_type_and_images_go_to_api(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Canary, revoke, ledger
+# Undo, ledger
 # ---------------------------------------------------------------------------
 
 
-def test_canary_sampling_is_deterministic_with_seed(tmp_path):
-    route = rt.Route("chat", "qwen", OWNED_URL, "qwen-72b", mode=rt.MODE_CANARY, canary_rate=0.3)
-    first = [rt.Router(tmp_path, seed=7).sampled(route) for _ in range(1)]
-    a, b = rt.Router(tmp_path, seed=7), rt.Router(tmp_path, seed=7)
-    seq_a = [a.sampled(route) for _ in range(200)]
-    seq_b = [b.sampled(route) for _ in range(200)]
-    assert seq_a == seq_b and first[0] == seq_a[0]
-    assert 30 < sum(seq_a) < 90
-    live = rt.Route("chat", "qwen", OWNED_URL, "qwen-72b")
-    assert all(a.sampled(live) for _ in range(20))
-
-
-async def test_canary_routes_only_sampled_requests(tmp_path):
-    approve_type(tmp_path, "chat", canary=0.5)
-    app, upstream, owned = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()), seed=3)
-    for _ in range(20):
-        await post(app, "/v1/chat/completions", chat_request())
-    expected = [rt.Router(tmp_path, seed=3).sampled(rt.load_routes(tmp_path)["chat"]) for _ in range(1)]
-    served = [e.served_by for e in captured(tmp_path)]
-    assert len(owned.seen) == served.count("owned") and len(upstream.seen) == served.count("api")
-    assert 0 < len(owned.seen) < 20
-    assert all(e.route_reason == "canary" for e in captured(tmp_path) if e.served_by == "owned")
-    assert (served[0] == "owned") == expected[0]
-
-
-async def test_revoke_takes_effect_on_next_request(tmp_path):
-    approve_type(tmp_path, "chat")
+async def test_jobs_undo_takes_effect_on_next_request(tmp_path):
+    approve_job(tmp_path)
     app, upstream, owned = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()))
     first = await post(app, "/v1/chat/completions", chat_request())
     assert first.headers.get("x-throttle-served-by") == "owned"
-    assert rt.revoke(tmp_path, "chat")
+    assert jobs.set_status(tmp_path, JOB, jobs.TESTING, "undone") is not None
     second = await post(app, "/v1/chat/completions", chat_request())
     assert second.json() == API_OPENAI_ANSWER
     assert len(owned.seen) == 1 and len(upstream.seen) == 1
 
 
 async def test_ledger_written_per_owned_request(tmp_path):
-    approve_type(tmp_path, "chat")
+    approve_job(tmp_path)
+    approve_job(tmp_path, model=INCUMBENT_ANTHROPIC, path="app/claude.py")
     app, _, _ = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer(usage=(1000, 200))))
     await post(app, "/v1/chat/completions", chat_request())
-    await post(app, "/v1/messages", {"model": INCUMBENT_ANTHROPIC, "max_tokens": 900,
+    await post(app, "/v1/messages", {"model": INCUMBENT_ANTHROPIC, "max_tokens": 900, "system": SYSTEM,
                                      "messages": [{"role": "user", "content": "hello there, how are you"}]},
                headers={"anthropic-version": "2023-06-01"})
     exchanges = captured(tmp_path)
@@ -431,6 +438,8 @@ async def test_ledger_written_per_owned_request(tmp_path):
     assert [l["exchange_id"] for l in lines] == [e.id for e in exchanges]
     openai_line, anthropic_line = lines
     assert openai_line["type"] == "chat" and openai_line["incumbent_model"] == INCUMBENT_OPENAI
+    assert openai_line["job"] == JOB and anthropic_line["job"] == "app/claude.py::answer"
+    assert openai_line["mode"] == "live" and openai_line["approved_eval_run_id"].startswith("jobeval-")
     assert (openai_line["owned_input_tokens"], openai_line["owned_output_tokens"]) == (1000, 200)
     assert openai_line["api_cost_no_cache_usd"] == pytest.approx(1000 * 1e-6 + 200 * 5e-6)
     assert anthropic_line["api_cost_no_cache_usd"] == pytest.approx(1000 * 10e-6 + 200 * 50e-6)
@@ -441,7 +450,8 @@ async def test_ledger_written_per_owned_request(tmp_path):
 
 
 async def test_ledger_excludes_missing_usage_and_unknown_price(tmp_path):
-    approve_type(tmp_path, "chat")
+    approve_job(tmp_path)
+    approve_job(tmp_path, model="some-unpriced-model", path="app/unpriced.py")
     app, _, _ = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer(usage=None)))
     await post(app, "/v1/chat/completions", chat_request())
     app, _, _ = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()))
@@ -449,6 +459,18 @@ async def test_ledger_excludes_missing_usage_and_unknown_price(tmp_path):
     no_usage, no_price = ledger(tmp_path)
     assert no_usage["api_cost_no_cache_usd"] is None and "usage" in no_usage["excluded"]
     assert no_price["api_cost_no_cache_usd"] is None and "no list price" in no_price["excluded"]
+
+
+async def test_savings_statement_for_job_served_requests(tmp_path):
+    approve_job(tmp_path)
+    app, _, _ = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer(usage=(1000, 200))))
+    await post(app, "/v1/chat/completions", chat_request())
+    month = captured(tmp_path)[0].ts[:7]
+    doc = rt.savings_statement(tmp_path, month, owned_cost_usd=0)
+    # No API-served history for chat on gpt-6.1-terra: all owned input priced at the cached rate.
+    assert doc["requests_served_owned"] == 1 and doc["fallbacks"] == 0
+    assert doc["api_cost_avoided_usd"] == pytest.approx(1000 * 0.05e-6 + 200 * 5e-6)
+    assert doc["by_type"]["chat"]["requests"] == 1 and doc["forced"]["requests"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -616,14 +638,3 @@ def test_savings_requires_owned_cost_inputs(tmp_path, capsys):
 def test_month_hours_label_is_the_calendar_month():
     assert rt.month_hours_label("2026-11") == "November: 720 h, calendar month"
     assert rt.month_hours_label("2028-02") == "February: 696 h, calendar month"
-
-
-def test_route_approve_help_explains_the_gate_and_canary(capsys):
-    with pytest.raises(SystemExit):
-        build_parser().parse_args(["route", "approve", "--help"])
-    out = " ".join(capsys.readouterr().out.split())
-    assert "approval is refused unless the latest `throttle eval` run" in out
-    assert "BETTER or NO MATERIAL DIFFERENCE" in out
-    assert "--canary RATE serves only that share" in out
-    assert "--force skips the gate" in out and "FORCED" in out
-    assert "falls back to the API" in out

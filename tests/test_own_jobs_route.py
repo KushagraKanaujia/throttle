@@ -42,7 +42,7 @@ class Recorder:
 def make_app(root, owned=lambda req: httpx.Response(200, json=owned_answer()), *, routed=True):
     upstream = Recorder(lambda req: httpx.Response(200, json=API_ANSWER))
     owned_rec = Recorder(owned)
-    router = rt.Router(root, transport=httpx.MockTransport(owned_rec), seed=0) if routed else None
+    router = rt.Router(root, transport=httpx.MockTransport(owned_rec)) if routed else None
     app = create_capture_app(OPENAI, ANTHROPIC, redaction=r.REDACTION_OFF, root=root, salt="s",
                              client=httpx.AsyncClient(transport=httpx.MockTransport(upstream)), router=router)
     return app, upstream, owned_rec
@@ -95,19 +95,25 @@ async def test_changed_prompt_is_never_served_silently(tmp_path):
     assert "x-throttle-served-by" not in resp.headers and not owned.seen
 
 
-async def test_tracked_jobs_ignore_type_routes_untracked_traffic_uses_them(tmp_path):
+async def test_only_a_switched_job_is_served_never_a_kind_of_work(tmp_path):
+    # A passing type-level eval and a leftover routes.json switch nothing:
+    # only `throttle jobs approve` moves traffic, one job at a time.
     jobs.sync(tmp_path, sites_for(BASE))
     doc = {"schema": "throttle.own.eval/1", "run_id": "e1", "ts": "2026-10-27T00:00:00.000Z", "candidate": "qwen",
            "candidate_model": "qwen-7b", "types": {"chat": {"verdict": "BETTER"}, "classification": {"verdict": "BETTER"}}}
     (tmp_path / "evals").mkdir()
     (tmp_path / "evals" / "e1.json").write_text(json.dumps(doc))
-    for kind in ("chat", "classification"):
-        assert rt.approve(tmp_path, kind, "qwen", "http://gpu:8000/v1", "qwen-7b")[0] is not None
+    (tmp_path / "routes.json").write_text(json.dumps({k: {"candidate_label": "qwen", "url": "http://gpu:8000/v1",
+                                                          "model": "qwen-7b", "mode": "live"}
+                                                      for k in ("chat", "classification")}))
     app, upstream, owned = make_app(tmp_path)
-    await post(app, SUMMARY, "Ticket: a")               # tracked, testing: API
-    assert len(upstream.seen) == 1 and not owned.seen
-    resp = await post(app, "You write haiku about anything.", "the sea")   # not a job: type route
-    assert resp.headers.get("x-throttle-served-by") == "owned"
+    await post(app, SUMMARY, "Ticket: a")                                  # tracked, testing: API
+    resp = await post(app, "You write haiku about anything.", "the sea")   # not a job: API
+    assert "x-throttle-served-by" not in resp.headers
+    assert len(upstream.seen) == 2 and not owned.seen
+    move(tmp_path)
+    resp = await post(app, SUMMARY, "Ticket: a")                           # switched job: owned
+    assert resp.headers.get("x-throttle-served-by") == "owned" and len(owned.seen) == 1
 
 
 async def test_job_header_is_read_not_forwarded_and_fallback_becomes_lesson(tmp_path):

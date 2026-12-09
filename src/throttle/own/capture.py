@@ -12,8 +12,8 @@ redacted per ``--redact``) and each ``on_exchange`` callback is started as a
 fire-and-forget task. Auth headers are never written anywhere. Nothing is
 cached. Without ``--route`` nothing is sent anywhere except the upstream.
 
-With ``--route`` (a :class:`throttle.own.route.Router`), a call whose job or
-kind your team approved may be answered by your own model. Only calls that
+With ``--route`` (a :class:`throttle.own.route.Router`), a call of a job your
+team switched with ``throttle jobs approve`` may be answered by your own model. Only calls that
 carry an ``Authorization`` or ``x-api-key`` header are considered; any other
 call goes to the upstream unchanged, so the upstream still checks the key.
 The call falls back to the upstream on errors, timeouts, empty or cut-off
@@ -880,8 +880,8 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
         description=(
             "Run a local proxy in front of the OpenAI and Anthropic APIs. By default every call "
             "goes to your upstream unchanged and is recorded locally (redacted per --redact). "
-            "Nothing is cached. With --route, calls of the kinds your team approved are sent to "
-            "your own model instead, and fall back to the API on errors, timeouts, empty or "
+            "Nothing is cached. With --route, calls of the jobs your team switched with "
+            "`throttle jobs approve` are sent to your own model instead, and fall back to the API on errors, timeouts, empty or "
             "cut-off answers, bad JSON, and schema or tool-call failures. Only calls that carry "
             "an API key are routed. Requests from web pages (an Origin header) are refused."
         ),
@@ -902,7 +902,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     )
     parser.add_argument("--dir", type=Path, default=None, help="data folder (default: ~/.throttle/own or $THROTTLE_OWN_DIR)")
     parser.add_argument("--route", action="store_true",
-                        help="serve approved workload types from the cheaper model you tested (see: throttle route)")
+                        help="serve switched jobs from the cheaper model you tested (see: throttle jobs approve)")
     actions = parser.add_subparsers(dest="capture_action", metavar="{stats}")
     stats = actions.add_parser("stats", help="summarize what has been captured")
     # SUPPRESS keeps `throttle capture --dir X stats` working too.
@@ -956,8 +956,8 @@ def startup_panel(args: argparse.Namespace, root: Path, st: Any) -> str:
         "",
         (f"OpenAI calls go to {_strip_base(args.openai_upstream)}", ()),
         (f"Anthropic calls go to {_strip_base(args.anthropic_upstream)}", ()),
-        (("Calls with an API key whose kind your team approved go to your model, and fall back to the "
-          "upstream on any failure. Everything else goes to the upstream. Nothing is cached.")
+        (("Calls with an API key from a job your team switched (throttle jobs approve) go to your model, "
+          "and fall back to the upstream on any failure. Everything else goes to the upstream. Nothing is cached.")
          if getattr(args, "route", False) else
          "Nothing is sent anywhere except the upstream you already call. Nothing is cached.", ()),
         "",

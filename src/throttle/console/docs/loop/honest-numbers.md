@@ -18,6 +18,6 @@
 - **Quality needs enough evidence.** The judge runs both ways round. A position-biased judge gives INSUFFICIENT DATA. NO MATERIAL DIFFERENCE needs the loss rate shown to be at most 5%, which takes about 75 loss-free items. Small samples say NEEDS MORE DATA. See [Eval](eval.md).
 - **Savings only from measured runs.** The report shows savings only with a measured `throttle check`, using the expensive end of its interval. The realized-savings statement counts only requests your model actually served.
 - **Fallbacks are not savings.** They are already on your API bill.
-- **Forced routes are never counted** in the realized net.
+- **Forced routes are never counted** in the realized net (they can only come from older ledgers; `route approve --force` was removed in 0.9.0).
 - **Prompt caching is counted against us.** Avoided API cost uses the cached rate for the share of input the API cached, and assumes all input was cached when there is no history.
 - **An always-on GPU is paid for every hour,** busy or not.
