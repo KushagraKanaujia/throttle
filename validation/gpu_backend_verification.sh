@@ -17,7 +17,7 @@ set -euo pipefail
 
 BACKEND="${1:-all}"
 MODEL="Qwen/Qwen2.5-0.5B-Instruct"  # Small model for testing
-MODEL_2="Qwen/Qwen2.5-1.5B-Instruct"  # Second model for cross-model isolation tests
+MODEL_2="Qwen/Qwen2.5-1.5B-Instruct"  # Second model, served on its own port (BACKEND_URL_2)
 THROTTLE_REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 echo "=== GPU Backend Verification ==="

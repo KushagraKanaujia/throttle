@@ -295,7 +295,7 @@ def test_no_args_prints_the_loop_and_exits_zero(capsys, monkeypatch):
     order = ["1. Find the AI calls", "throttle scan .", "2. See the whole loop", "throttle demo",
              "3. Capture", "throttle capture",
              "throttle workloads", "throttle shadow", "throttle eval", "throttle report",
-             "throttle route approve"]
+             "throttle jobs approve"]
     positions = [out.index(text) for text in order]
     assert positions == sorted(positions)
     assert "DEMO" in out
@@ -313,7 +313,8 @@ def test_no_args_prints_the_loop_and_exits_zero(capsys, monkeypatch):
     parser.parse_args(["shadow", "--candidate-url", "URL", "--candidate-model", "M", "--label", "NAME"])
     parser.parse_args(["eval", "--candidate", "NAME"])
     parser.parse_args(["report", "--candidate", "NAME"] + ["--gpu-hourly-rate", "1", "--gpus", "1"])
-    parser.parse_args(["route", "approve", "--type", "chat", "--candidate", "NAME", "--url", "URL", "--model", "M"])
+    parser.parse_args(["jobs", "approve", "JOB", "--candidate", "NAME", "--url", "URL", "--model", "M"])
+    assert "route approve" not in out and "--type" not in out
 
 
 def test_no_args_screen_with_force_color_and_ascii(capsys, monkeypatch):
@@ -332,7 +333,7 @@ def test_help_epilog_walks_the_loop_and_every_command_parses(capsys):
     from throttle.cli import GETTING_STARTED
 
     order = ["throttle demo", "throttle capture", "throttle workloads", "throttle shadow",
-             "throttle eval", "throttle check", "throttle report", "throttle route approve",
+             "throttle eval", "throttle check", "throttle report", "throttle jobs approve",
              "throttle refresh", "throttle jobs scan", "throttle pr-check", "Serving tools (advanced)"]
     positions = [GETTING_STARTED.index(text) for text in order]
     assert positions == sorted(positions)
@@ -349,8 +350,9 @@ def test_help_epilog_walks_the_loop_and_every_command_parses(capsys):
     parser.parse_args(["route", "savings"])
     parser.parse_args(["refresh"])
     parser.parse_args(["report", "--candidate", "NAME", "--gpu-hourly-rate", "2.49", "--gpus", "2"])
-    parser.parse_args(["route", "approve", "--type", "chat", "--candidate", "NAME", "--url", "URL", "--model", "M"])
+    parser.parse_args(["jobs", "approve", "JOB", "--candidate", "NAME", "--url", "URL", "--model", "M"])
     parser.parse_args(["route", "savings", "--gpu-hourly-rate", "2.49", "--gpus", "2"])
+    assert "route approve" not in GETTING_STARTED and "--type" not in GETTING_STARTED
     parser.parse_args(["jobs", "scan"])
     parser.parse_args(["pr-check", "--base", "origin/main", "--head", "HEAD"])
 

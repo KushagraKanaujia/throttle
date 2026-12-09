@@ -402,6 +402,7 @@ def build_report(
     demo: bool = False,
     generated_at: str | None = None,
     source: Mapping[str, Any] | None = None,
+    quality_threshold: float | None = None,
 ) -> dict[str, Any]:
     """The report document (see the module docstring). ``traffic_scale`` is
     only for the demo: each synthetic request stands for that many.
@@ -409,7 +410,12 @@ def build_report(
     GPU mode needs ``gpu_hourly_rate`` and ``gpus`` (and prices with
     ``check_record``). Per-token mode needs ``candidate_price`` and prices each
     type from ``candidate_samples``: {type: the candidate's usage on each
-    shadow answer}. Passing both or neither is a ``ValueError``."""
+    shadow answer}. Passing both or neither is a ``ValueError``.
+
+    ``quality_threshold`` (``--quality-threshold``, opt-in) scores each MOVE
+    with :func:`throttle.own.confidence.assess`; a MOVE it refuses (CI below
+    -threshold, too few items, a check worse) becomes NEEDS MORE DATA with the
+    reason, and every row gets a ``confidence`` block. ``None`` changes nothing."""
 
     per_token = candidate_price is not None
     if per_token == (gpu_hourly_rate is not None or gpus is not None):
@@ -472,7 +478,17 @@ def build_report(
         )
         if row.workload_type == wl.UNKNOWN and quality is None:
             reasons = ["captured without bodies (metadata only), so it cannot be shadowed or judged"]
-        workloads.append({
+        confidence_block = None
+        if quality_threshold is not None and type_eval:
+            from . import confidence as confidence_mod
+
+            scored = confidence_mod.assess(type_eval, threshold=quality_threshold,
+                                           min_n=int((eval_doc or {}).get("min_n") or confidence_mod.DEFAULT_MIN_N))
+            confidence_block = scored.to_json()
+            if rec == MOVE and not scored.recommend:
+                rec, reasons = MORE_DATA, [f"refused at quality threshold {quality_threshold:.2f}: {scored.refusal}",
+                                           *reasons]
+        row_doc: dict[str, Any] = {
             "type": row.workload_type,
             "requests_captured": row.requests,
             "requests_per_month": per_month,
@@ -485,7 +501,10 @@ def build_report(
             "quality": quality,
             "recommendation": rec,
             "reasons": reasons,
-        })
+        }
+        if quality_threshold is not None:
+            row_doc["confidence"] = confidence_block
+        workloads.append(row_doc)
 
     totals = _portfolio(workloads, floor=floor, measured=owned is not None, not_measured=not_measured, mode=mode)
     labels = _labels(prices, owned, window, demo=demo, traffic_scale=traffic_scale, eval_doc=eval_doc,
@@ -834,6 +853,9 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
                         help="where report.json and report.html go (default ./throttle-report/)")
     parser.add_argument("--json", action="store_true", help="also print the report JSON")
     parser.add_argument("--dir", type=Path, default=None, help="data directory (default ~/.throttle/own or $THROTTLE_OWN_DIR)")
+    parser.add_argument("--quality-threshold", type=float, default=None, metavar="X",
+                        help="opt-in: refuse MOVE when the quality delta's 95%% CI goes below -X, the sample is "
+                             "too small or a check is worse (shown as NEEDS MORE DATA); see `throttle confidence`")
 
 
 MODE_HELP = (
@@ -874,6 +896,10 @@ def handle(args: argparse.Namespace) -> int:
     from .. import check as check_mod
 
     root = args.dir.expanduser() if args.dir else records.default_root()
+    threshold = getattr(args, "quality_threshold", None)
+    if threshold is not None and not 0 <= threshold < 1:
+        print(f"throttle report: --quality-threshold must be at least 0 and below 1, got {threshold}", file=sys.stderr)
+        return EXIT_USAGE
     try:
         prices = pricing_mod.load_prices(args.prices)
         mode, candidate_price = _pick_mode(args, prices)
@@ -897,7 +923,7 @@ def handle(args: argparse.Namespace) -> int:
             return EXIT_FAILED
         report = build_report(
             exchanges, prices, candidate=args.candidate, eval_doc=eval_doc,
-            candidate_price=candidate_price, candidate_samples=samples,
+            candidate_price=candidate_price, candidate_samples=samples, quality_threshold=threshold,
         )
     else:
         models = [m for m in ((eval_doc or {}).get("candidate_model"), args.candidate) if m]
@@ -908,7 +934,7 @@ def handle(args: argparse.Namespace) -> int:
             return EXIT_USAGE
         report = build_report(
             exchanges, prices, candidate=args.candidate, eval_doc=eval_doc, check_record=record,
-            gpu_hourly_rate=args.gpu_hourly_rate, gpus=args.gpus,
+            gpu_hourly_rate=args.gpu_hourly_rate, gpus=args.gpus, quality_threshold=threshold,
         )
     paths = write_outputs(report, args.out.expanduser())
     if args.json:

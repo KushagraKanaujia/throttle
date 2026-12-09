@@ -36,6 +36,7 @@ from typing import Any, Mapping, Sequence
 
 import httpx
 
+from . import contract as contract_mod
 from . import evaluate as ev
 from . import firstlook as fl
 from . import jobs as jobs_mod
@@ -274,6 +275,17 @@ class Options:
     # jobs per pull request get one (a PR that adds 200 calls must not spend
     # 200 x (1 + 4 x inputs) calls).
     max_first_looks: int = 5
+    # Opt-in (--contract-gate): check the output contract of every changed
+    # job and fail the check when a job your model serves, or is ready to
+    # serve, breaks it. Off by default: the document is unchanged.
+    contract_gate: bool = False
+    # With the gate on: new optional fields, new tool arguments and new
+    # declared tools also fail it (diff_contract strict=True).
+    contract_strict: bool = False
+
+
+# Jobs the contract gate applies to: your model serves them or is ready to.
+GATED_ACTIONS = ("move", "measure", "stays")
 
 
 def run_check(root: Path, base_sites: Sequence[scan_mod.CallSite], head_sites: Sequence[scan_mod.CallSite], *,
@@ -294,7 +306,7 @@ def run_check(root: Path, base_sites: Sequence[scan_mod.CallSite], head_sites: S
     for change in changes_:
         rows.append(_row(root, change, registry, head_traffic, base_traffic, window, prices, options, looks_left))
     totals = _totals(rows)
-    return {
+    doc = {
         "schema": SCHEMA, "generated_at": records.utc_now_iso(), "base": base_ref, "head": head_ref,
         "candidate": options.candidate,
         "jobs": rows, "unchanged_jobs": unchanged, "jobs_in_head": len(head_sites),
@@ -303,6 +315,45 @@ def run_check(root: Path, base_sites: Sequence[scan_mod.CallSite], head_sites: S
         "owned_cost": dict(options.owned) if options.owned else None,
         "totals": totals,
     }
+    if options.contract_gate:
+        for change, row in zip(changes_, rows):
+            row["contract"] = contract_of(root, change, row, registry, head_traffic, base_traffic, options)
+        breaking = [row["job"] for row in rows
+                    if row["contract"]["gated"] and row["contract"]["status"] == "breaking"]
+        doc["contract_gate"] = {"gated_actions": list(GATED_ACTIONS), "breaking_jobs": breaking,
+                                "strict": options.contract_strict, "passed": not breaking}
+    return doc
+
+
+def contract_of(root: Path, change: JobChange, row: Mapping[str, Any], registry: Mapping[str, jobs_mod.JobEntry],
+                head_traffic: Mapping[str, list[records.Exchange]], base_traffic: Mapping[str, list[records.Exchange]],
+                options: Options) -> dict[str, Any]:
+    """The output contract result for one changed job: the API's captured
+    answers for it vs the candidate's shadow answers on the same calls."""
+    gated = row["action"] in GATED_ACTIONS
+    entry = registry.get(change.job) or (registry.get(change.before.job) if change.before else None)
+    route = (entry.route or {}) if entry is not None else {}
+    candidate = (options.candidate or (row.get("quality") or {}).get("candidate")
+                 or route.get("candidate_label"))
+    base = {"candidate": candidate, "gated": gated, "n": 0, "basis": None, "breaking": [], "changes": []}
+    if change.kind == REMOVED:
+        return {**base, "gated": False, "status": "not_applicable"}
+    if not candidate:
+        return {**base, "status": "no_candidate"}
+    now = head_traffic.get(change.job, []) if change.after else []
+    old = base_traffic.get(change.before.job, []) if change.before else []
+    basis = "current"
+    strict = options.contract_strict
+    result = contract_mod.check_exchanges(root, now, candidate, strict=strict) if now else None
+    if (result is None or result["status"] == "no_data") and old:
+        result = contract_mod.check_exchanges(root, old, candidate, strict=strict)
+        basis = "old version" if change.kind == CHANGED else "current"
+    if result is None or result["status"] == "no_data":
+        return {**base, "status": "no_data"}
+    return {**base, "status": result["status"], "n": result["n"], "basis": basis,
+            "candidate_failed": result["candidate_failed"], "items_failing": result["items_failing"],
+            "baseline_kind": result["baseline"]["kind"], "candidate_kind": result["candidate"]["kind"],
+            "breaking": result["diff"]["breaking"], "changes": result["diff"]["changes"]}
 
 
 def _row(root: Path, change: JobChange, registry: Mapping[str, jobs_mod.JobEntry],
@@ -516,12 +567,18 @@ def render_markdown(doc: Mapping[str, Any]) -> str:
         return "\n".join(out) + "\n"
     out += [f"### Throttle: {n} AI call{'s' if n != 1 else ''} changed in this pull request", ""]
     out += headline(doc)
-    out += ["", "| AI job | Change | On the API | Your model | What happens |", "|---|---|---|---|---|"]
+    gate = doc.get("contract_gate")
+    if gate is not None:
+        out += [""] + _gate_headline(gate)
+        out += ["", "| AI job | Change | On the API | Your model | Output contract | What happens |",
+                "|---|---|---|---|---|---|"]
+    else:
+        out += ["", "| AI job | Change | On the API | Your model | What happens |", "|---|---|---|---|---|"]
     for row in rows:
-        out.append("| " + " | ".join([
-            _cell(_code(row["job"])), _cell(_change_cell(row)), _cell(_api_cell(row)), _cell(_model_cell(row)),
-            _action_cell(row),
-        ]) + " |")
+        cells = [_cell(_code(row["job"])), _cell(_change_cell(row)), _cell(_api_cell(row)), _cell(_model_cell(row))]
+        if gate is not None:
+            cells.append(_cell(_contract_cell(row)))
+        out.append("| " + " | ".join([*cells, _action_cell(row)]) + " |")
     if doc.get("unchanged_jobs"):
         n_same = doc["unchanged_jobs"]
         out.append("")
@@ -531,6 +588,56 @@ def render_markdown(doc: Mapping[str, Any]) -> str:
         out += _details(row)
     out += _footer(doc)
     return "\n".join(out) + "\n"
+
+
+def _gate_headline(gate: Mapping[str, Any]) -> list[str]:
+    if gate["passed"]:
+        return ["**Output contract gate: passed.** No job your model serves or is ready to serve breaks the "
+                "API's answer format."]
+    jobs_ = ", ".join(_code(j) for j in gate["breaking_jobs"])
+    return [f"**Output contract gate: failed.** Your model breaks the API's answer format on {jobs_}. "
+            "Code that reads these answers would break. See below."]
+
+
+def _contract_cell(row: Mapping[str, Any]) -> str:
+    c = row.get("contract") or {}
+    status = c.get("status")
+    if status == "not_applicable":
+        return "-"
+    if status == "no_candidate":
+        return "no candidate named"
+    if status == "no_data":
+        return "no shadow answers yet"
+    suffix = ", old version" if c.get("basis") == "old version" else ""
+    if status == "breaking":
+        n = len(c.get("breaking") or [])
+        return f"**breaks** ({n} change{'s' if n != 1 else ''}, {c['n']} calls{suffix})"
+    return f"same shape ({c['n']} calls{suffix})"
+
+
+def _contract_lines(row: Mapping[str, Any]) -> list[str]:
+    c = row.get("contract")
+    if not c or c.get("status") in ("not_applicable", None):
+        return []
+    if c["status"] == "no_candidate":
+        return ["- **Output contract:** not checked. Name your model with `--candidate`."]
+    if c["status"] == "no_data":
+        return [f"- **Output contract:** not checked yet. No shadow answers from {md_escape(c['candidate'])} on this "
+                "job's captured calls (`throttle shadow`)."]
+    basis = " (old version of the prompt)" if c.get("basis") == "old version" else ""
+    head = (f"- **Output contract:** {c['n']} captured calls{basis}. The API answered with {c['baseline_kind']}, "
+            f"{md_escape(c['candidate'])} with {c['candidate_kind']}.")
+    if c["status"] == "breaking":
+        head += " It breaks the format:" + ("" if c["gated"] else " (this job stays on the API, so the gate ignores it)")
+        lines = [head]
+        lines += [f"  - {_cell(md_escape(contract_mod.describe(ch)))}" for ch in c["breaking"]]
+        return lines
+    notes = [ch for ch in c.get("changes") or [] if not ch["breaking"]]
+    if notes:
+        head += " Same format; notes: " + "; ".join(_cell(md_escape(contract_mod.describe(ch))) for ch in notes) + "."
+    else:
+        head += " Same format."
+    return [head]
 
 
 def _details(row: Mapping[str, Any]) -> list[str]:
@@ -587,6 +694,7 @@ def _details(row: Mapping[str, Any]) -> list[str]:
                      "The new version has not been tested.")
     else:
         lines.append("- **Proof:** none yet. Throttle tests it on captured calls (`throttle shadow` + `throttle jobs eval`).")
+    lines += _contract_lines(row)
     lines.append("")
     return lines
 
@@ -706,6 +814,12 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
                         help="JSON price file that adds or replaces API prices (labelled ASSUMED)")
     parser.add_argument("--markdown", type=Path, default=None, metavar="FILE", help="write the comment here (default: print it)")
     parser.add_argument("--json", dest="json_path", type=Path, default=None, metavar="FILE", help="write the JSON here")
+    parser.add_argument("--contract-gate", action="store_true",
+                        help=("also check each changed job's output contract (JSON fields, types, tool calls) "
+                              "against your model's shadow answers; exit 6 when a job your model serves or is "
+                              "ready to serve breaks it"))
+    parser.add_argument("--strict", dest="contract_strict", action="store_true",
+                        help="with --contract-gate: any contract change fails, new optional fields and tools too")
 
 
 def first_look_config(args: argparse.Namespace) -> fl.FirstLookConfig | None:
@@ -744,7 +858,9 @@ def handle(args: argparse.Namespace, *, transport: httpx.AsyncBaseTransport | No
     owned = _owned(args, root)
     doc = run_check(root, base_sites, head_sites, base_ref=base_ref, head_ref=head_ref,
                     options=Options(candidate=args.candidate, first_look=look, owned=owned, prices=prices,
-                                    transport=transport, max_first_looks=args.max_first_looks))
+                                    transport=transport, max_first_looks=args.max_first_looks,
+                                    contract_gate=getattr(args, "contract_gate", False),
+                                    contract_strict=getattr(args, "contract_strict", False)))
     markdown = render_markdown(doc)
     if args.markdown:
         args.markdown.parent.mkdir(parents=True, exist_ok=True)
@@ -757,6 +873,10 @@ def handle(args: argparse.Namespace, *, transport: httpx.AsyncBaseTransport | No
     if args.markdown:
         n = len(doc["jobs"])
         print(f"{n} AI job{'s' if n != 1 else ''} changed. Comment written to {args.markdown}.")
+    gate = doc.get("contract_gate")
+    if gate is not None and not gate["passed"]:
+        print(f"throttle pr-check: output contract broken for {', '.join(gate['breaking_jobs'])}.", file=sys.stderr)
+        return contract_mod.EXIT_BREAKING
     return EXIT_OK
 
 
