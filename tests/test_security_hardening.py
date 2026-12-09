@@ -277,6 +277,8 @@ def test_capture_help_is_honest_about_routing_and_defaults():
     desc = " ".join(capture.description.split())
     assert "By default every call goes to your upstream unchanged and is recorded locally" in desc
     assert "With --route" in desc
+    assert "kinds" not in desc and "throttle jobs approve" in desc
+    assert "workload type" not in (next(a for a in capture._actions if a.dest == "route").help or "")
     for reason in ("errors", "timeouts", "empty or cut-off answers", "bad JSON", "schema or tool-call failures"):
         assert reason in desc
     helps = {a.dest: a.help or "" for a in capture._actions}

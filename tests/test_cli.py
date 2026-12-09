@@ -2400,7 +2400,7 @@ class TopLevelHelpTest(unittest.TestCase):
         text = self.help_text()
         epilog = text.split("options:", 1)[1]
         order = ["throttle demo", "throttle capture", "throttle workloads", "throttle shadow", "throttle eval",
-                 "throttle report", "throttle route approve", "throttle refresh", "throttle jobs scan",
+                 "throttle report", "throttle jobs approve", "throttle refresh", "throttle jobs scan",
                  "throttle pr-check", "Serving tools (advanced)", "check ($/M tokens"]
         positions = [epilog.index(item) for item in order]
         self.assertEqual(positions, sorted(positions))

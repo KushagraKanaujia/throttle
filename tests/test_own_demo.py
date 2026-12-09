@@ -65,8 +65,25 @@ def test_demo_produces_the_designed_mix(run):
     totals = result.report["totals"]
     assert totals["conservative_savings_usd"] > 0
     assert 0 < totals["movable_share"] < 1
-    assert result.route_lines[0].startswith("DEMO route approved: extraction")
-    assert result.route_lines[1].startswith("DEMO route refused for agent")
+    assert result.route_lines[0].startswith("DEMO job switched: lumen/invoices.py::read_invoice")
+    assert result.route_lines[1].startswith("DEMO job refused: lumen/store_agent.py::agent_turn")
+
+
+def test_demo_switches_a_job_not_a_kind_of_work(run):
+    _, _, base = run
+    from throttle.own import jobs
+
+    work = base / "work"
+    assert not (work / "routes.json").exists()
+    registry = jobs.load_registry(work)
+    moved = {job for job, entry in registry.items() if entry.status == jobs.MOVED}
+    assert moved == {"lumen/invoices.py::read_invoice"}
+    route = registry["lumen/invoices.py::read_invoice"].route
+    assert route["model"] == demo.CANDIDATE_MODEL and route["eval_verdict"] in ("BETTER", "NO MATERIAL DIFFERENCE")
+    assert "canary_rate" not in route
+    assert registry["lumen/store_agent.py::agent_turn"].status == jobs.TESTING
+    [doc] = jobs.iter_job_evals(work, demo.CANDIDATE_LABEL)
+    assert doc["jobs"]["lumen/invoices.py::read_invoice"]["workload_type"] == "extraction"
 
 
 def test_demo_is_deterministic_for_a_seed(run, tmp_path):
