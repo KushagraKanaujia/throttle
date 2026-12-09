@@ -462,30 +462,6 @@ Coming in v0.9.0.
 Coming in v0.9.0.
 <!-- F4:end -->
 
-### Self hosting pack
-
-<!-- F5:start -->
-Coming in v0.9.0.
-<!-- F5:end -->
-
-### Verified savings report
-
-<!-- F6:start -->
-Coming in v0.9.0.
-<!-- F6:end -->
-
-### Trust kit
-
-<!-- F7:start -->
-Coming in v0.9.0.
-<!-- F7:end -->
-
-### Prompt adaptation
-
-<!-- F8:start -->
-Coming in v0.9.0.
-<!-- F8:end -->
-
 ## How we keep numbers honest
 
 **Every number has a label.**

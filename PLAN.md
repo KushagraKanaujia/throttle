@@ -1,4 +1,4 @@
-# Throttle v0.9.0 plan
+# Throttle v0.9.0 plan (open core)
 
 Base: `origin/main` at `4358f1d` (v0.8.1). Baseline suite: 1401 passed, 8 skipped
 (`tests/`, excluding the live-Ollama integration file).
@@ -53,178 +53,125 @@ check`; `.github/actions/throttle-pr/action.yml` wraps `pr-check` + `pr-comment`
 CI: `.github/workflows/ci.yml` (offline-guarded pytest on 3.11 to 3.14, wheel
 parity), `release.yml` (build + PyPI trusted publishing on release).
 
-## 2. Rules every feature branch follows
+## 2. Open core boundary
 
-1. **Tests first.** Write the failing tests, then the code. Tests are offline:
-   use `httpx.MockTransport` / injected `transport=` like existing modules. CI
-   runs under `ci/offline_guard`, so any real socket fails the suite.
-2. **All existing tests stay green.** Run `python -m pytest tests -q
-   --deselect tests/test_proxy_integration.py` before committing.
-3. **No public CLI behaviour change without a flag.** New commands are fine.
-   Existing commands get new opt-in flags only; default output, exit codes and
-   JSON schemas of existing commands stay byte-identical (`tests/test_machine_output_golden.py`
-   guards some of this). New JSON keys in an existing document are allowed
-   only behind the flag or under a new top-level key that old readers ignore.
-4. **Every provider and stack equally.** Anything that touches a model goes
-   through OpenAI, Anthropic, vLLM, SGLang, Ollama and LMDeploy. Use
-   `throttle.own.stacks` (`PROVIDERS`, `STACKS`, `TARGETS`, `STACK_INFO`) for
-   the list; tests are parametrized over all of `TARGETS` where relevant.
-5. **Honest numbers.** Keep the label system (MEASURED, LIST PRICE, ASSUMED,
-   ESTIMATE, DEMO, UNTESTED). Missing usage is excluded, never estimated.
-6. **No telemetry, no hosted service.** Nothing phones home.
-7. **Files you own** (section 4). Touch shared files only where listed.
-   `own/cli.py` already has your command name registered; do not edit it.
-   In README.md, edit only between your `<!-- Fn:start -->` and
-   `<!-- Fn:end -->` markers (section "Proof before you switch (v0.9)"); put
-   long docs in `docs/<feature>.md` and link it. Do not edit CHANGELOG.md,
-   pyproject.toml version, or RELEASE_NOTES.md (the lead does at release).
-   Bundled data files go in `src/throttle/own/*.json` (already in package-data).
-8. **Commits.** Small commits, imperative subject, ending with
-   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Do not push and
-   do not open PRs; the lead pushes and opens PRs one at a time (GitHub
-   rate/abuse limits). Leave `PR.md` (PR title on line 1, then the body) in the
-   worktree root, untracked.
+| Tier | Where | Ships | License |
+| --- | --- | --- | --- |
+| FREE | this public repo, package `throttle` (PyPI `throttle-pro`) | replay (capture, shadow), scoring (eval, judge, checks), switch (jobs approve), per-request fallback, CI gate, output contract, confidence score, drift watch, tool call health check | MIT today; FSL-1.1-Apache-2.0 proposed in a separate PR (not merged, needs contributor consent) |
+| PAID | private repo `throttle-enterprise`, package `throttle_enterprise` | distillation, GPU orchestration, verified savings, trust kit, dashboard | proprietary |
 
-## 3. Shared interfaces
+Rules:
 
-These are the contracts between features. A feature that provides one must
-keep this exact signature; a feature that consumes one that is not merged yet
-codes against the signature and adds a guarded import (`try: from . import
-contract` ... `except ImportError`) so each branch merges on its own.
+- `throttle_enterprise` imports `throttle`. `throttle` never imports
+  `throttle_enterprise`, by name or by string. Tested on both sides
+  (`tests/test_own_plugins.py` here, `tests/test_boundary.py` there).
+- The only seam is the `throttle.commands` entry point group. `own/cli.py`
+  loads any installed module declared there that exposes `add_parser` and
+  `handle`. Built-in commands win a name clash. Free code has no knowledge of
+  what is paid.
+- Paid code lives in a separate private repo, not a directory of this repo:
+  anything committed to a public repo is public, whatever the wheel excludes.
+- Free code must stay useful alone: the full loop (scan, capture, shadow,
+  eval, report, jobs approve, fallback, pr-check, drift) works with no paid
+  package installed.
+
+## 3. Removals (v0.9.0)
+
+| Removal | Branch | Scope |
+| --- | --- | --- |
+| R1 Semantic cache | `chore/remove-semantic-cache` | Delete `cache.py`, the proxy's cache tiers and `--enable-cache*` flags, cache benchmarks, their tests and docs, the CI step that checks `--enable-cache`. No flag left behind. `embeddings.py` stays only if `workloads --embed` (prompt clustering, not a cache) still uses it; otherwise it goes too. |
+| R2 Per-request routing | `chore/remove-per-request-routing` | Delete the legacy proxy's per-model backend routing and Throttle's workload-type routes (`route approve --type`, canary sampling, per-request classification to pick a model). Keep the job-level switch (`jobs approve`) and per-request fallback to OpenAI/Anthropic on failure, which is the product. Keep the savings ledger. |
+| R3 Hardcoded $49.99 / $99.99 | site repo `throttle-landing` | None in this repo (checked with grep). Present in the site: `index.html`, `pricing.html`, `api/assessment.js`, `scripts/test-assessment.js`. |
+
+## 4. Rules every feature branch follows
+
+1. **Tests first.** Write failing tests, then code. Tests are offline
+   (`httpx.MockTransport`, injected `transport=`). CI's offline guard fails any
+   real socket.
+2. **All tests stay green.** Free: `python -m pytest tests -q --deselect
+   tests/test_proxy_integration.py`. Paid: its own suite plus the free suite
+   still green.
+3. **No public CLI behaviour change without a flag**, except the explicit
+   removals in section 3. New commands are fine; existing commands get opt-in
+   flags only.
+4. **All four self-hosted stacks equally**, plus OpenAI and Anthropic. Use
+   `throttle.own.stacks` (`PROVIDERS`, `STACKS`, `TARGETS`, `STACK_INFO`) and
+   parametrize tests over it.
+5. **Honest numbers.** Keep the labels (MEASURED, LIST PRICE, ASSUMED,
+   ESTIMATE, DEMO, UNTESTED, OPERATOR-REPORTED). Missing usage is excluded,
+   never estimated.
+6. **No telemetry.** Nothing phones home, free or paid.
+7. **Ownership.** `own/cli.py` (free) and `pyproject.toml` entry points
+   (paid) already register every new command; don't edit them. Docs: free
+   features fill only their `<!-- Fn:start -->` slot in README.md plus
+   `docs/<feature>.md`; paid features fill their `<!-- En:start -->` slot in
+   ENTERPRISE.md. Don't edit CHANGELOG.md, versions or RELEASE_NOTES.md.
+8. **Commits** end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+   Agents don't push or open PRs; the lead does, one at a time. Agents leave
+   `PR.md` (title on line 1, then body) untracked in the worktree.
+
+## 5. Shared interfaces
+
+A provider keeps the exact signature. A consumer whose provider is not merged
+yet codes against it with a guarded import, so each branch merges alone.
 
 ```python
-# own/stacks.py  (lead, in this commit)
-PROVIDERS, STACKS, TARGETS: tuple[str, ...]
-STACK_INFO: Mapping[str, StackInfo]; stack_info(name) -> StackInfo
+# FREE ---------------------------------------------------------------------
+# own/stacks.py  (lead)
+PROVIDERS, STACKS, TARGETS: tuple[str, ...]; STACK_INFO; stack_info(name)
 
 # own/contract.py  (F1)
-infer_contract(outputs: Iterable[records.Normalized | ShadowResult-like]) -> Contract
-    # Contract.to_json() -> {"schema": "throttle.own.contract/1", "kind": "json"|"text"|"tool_calls"|"mixed",
-    #   "fields": {path: {"types": [...], "required": bool}}, "tools": {name: {arg_path: {...}}}, "n": int}
-diff_contract(baseline: Contract, candidate: Contract) -> ContractDiff
-    # ContractDiff.breaking: list[Change]; Change(path, kind in {"missing_field","new_field","type_changed",
-    #   "tool_missing","tool_added","tool_arg_changed","shape_changed"}, before, after)
-contract_check(norm, output_text, tool_calls, baseline: Contract) -> bool | None   # per-item deterministic check
+infer_contract(outputs) -> Contract          # to_json(): schema throttle.own.contract/1
+diff_contract(baseline, candidate) -> ContractDiff   # .breaking: list[Change]
+contract_check(norm, output_text, tool_calls, baseline) -> bool | None
 
 # own/confidence.py  (F2)
-assess(type_eval: Mapping, *, threshold: float = 0.05, contract_ok: bool | None = None) -> Confidence
-    # Confidence.to_json() -> {"schema": "throttle.own.confidence/1", "n", "quality_delta",
-    #   "ci95": [low, high], "method": "paired_bootstrap", "threshold", "deterministic": {...},
-    #   "judge": {...} | None, "recommend": bool, "refusal": str | None}
-bootstrap_delta(scores: Sequence[float], *, seed: int, resamples: int = 2000) -> (point, low, high)
+assess(type_eval, *, threshold=0.05, contract_ok=None) -> Confidence   # schema throttle.own.confidence/1, .recommend, .refusal
+bootstrap_delta(scores, *, seed, resamples=2000) -> (point, low, high)
 
 # own/toolhealth.py  (F3)
-run_suite(target: str, url: str, model: str, *, api_key_env=None, transport=None) -> HealthReport
-    # HealthReport.to_json() -> {"schema": "throttle.own.toolcheck/1", "target", "ok": bool,
-    #   "cases": [...], "problems": [{"code", "detail", "fix"}]}
-preflight(url, model, target) -> HealthReport   # used by shadow --toolcheck and adapt
+run_suite(target, url, model, *, api_key_env=None, transport=None) -> HealthReport   # schema throttle.own.toolcheck/1
+preflight(url, model, target) -> HealthReport
 
 # own/drift.py  (F4)
-save_replay_set(root, name, candidate, *, types=None) -> Path        # ~/.throttle/own/replaysets/<name>.json
-run_drift(root, name, *, transport=None) -> dict                     # schema throttle.own.drift/1, alerts list
+save_replay_set(root, name, candidate, *, types=None) -> Path
+run_drift(root, name, *, transport=None) -> dict    # schema throttle.own.drift/1
 
-# own/selfhost.py  (F5)
-recommend(trace: WorkloadTrace, *, gpus=None, prices=None) -> list[Plan]   # one Plan per (stack, gpu, count)
-
-# own/savings_report.py  (F6)
-build_savings_report(root, *, month=None, job=None, eval_ref="latest") -> dict   # schema throttle.own.savings/1
-render_markdown(doc) -> str
-
-# own/logreplay.py  (F7)
-import_logs(path, *, fmt="auto", redact="mask", root=None) -> ImportResult   # writes Exchange records
-
-# own/adapt.py  (F8)
-FIXES: Mapping[str, Fix]; adapt_candidate(root, candidate, *, types, transport=None) -> dict  # schema throttle.own.adapt/1
+# PAID (throttle_enterprise) -------------------------------------------------
+distill.build_training_set(root, job_or_type) -> Path       # E5, from saved failures + logged traffic
+distill.run(...) -> dict                                    # schema throttle_enterprise.distill/1
+orchestrate.recommend(trace, *, gpus=None, prices=None) -> list[Plan]   # E6
+savings.build_savings_report(root, *, month=None, job=None, invoices=None) -> dict  # E7, schema throttle_enterprise.savings/1
+savings.render_markdown(doc) -> str
+trust.logreplay.import_logs(path, *, fmt="auto", redact="mask", root=None) -> ImportResult   # E8
+trust.audit.append_event(root, event) ; trust.sso.Authenticator protocol                    # E8
+dashboard.create_app(root) -> FastAPI                        # E9, reads free + paid JSON docs
 ```
 
-## 4. Where each feature plugs in
+## 6. Where each feature plugs in
 
-| # | Feature | Branch | New files | Existing files it may touch |
-| --- | --- | --- | --- | --- |
-| F1 | Output contract check + CI gate | `feat/v09-contract-gate` | own/contract.py, docs/contract.md, tests/test_own_contract.py | own/prcheck.py (opt-in `--contract-gate`), .github/actions/throttle-pr/action.yml (opt-in input `contract-gate`), scripts used by that action |
-| F2 | Confidence score per switch | `feat/v09-confidence` | own/confidence.py, docs/confidence.md, tests/test_own_confidence.py | own/evaluate.py (additive `confidence` block only behind `--confidence`), own/report.py (opt-in `--quality-threshold`) |
-| F3 | Tool call health check | `feat/v09-toolcheck` | own/toolhealth.py, docs/toolcheck.md, tests/test_own_toolhealth.py | own/shadow.py (opt-in `--toolcheck` preflight) |
-| F4 | Drift watch | `feat/v09-drift` | own/drift.py, own/deprecations.json, docs/drift.md, examples/drift-workflow.yml, tests/test_own_drift.py | none (reads refresh/evaluate/shadow via import) |
-| F5 | Self hosting pack | `feat/v09-selfhost` | own/selfhost.py, own/gpus.json, docs/selfhost.md, tests/test_own_selfhost.py | none (imports fit.py math read-only) |
-| F6 | Verified savings report | `feat/v09-savings-report` | own/savings_report.py, docs/savings-report.md, tests/test_own_savings_report.py | none (reads ledger, capture, evals) |
-| F7 | Trust kit | `feat/v09-trust-kit` | own/logreplay.py, docs/trust.md, tests/test_own_logreplay.py, tests/test_no_telemetry.py | .github/workflows/release.yml, SECURITY.md |
-| F8 | Prompt adaptation | `feat/v09-adapt` | own/adapt.py, docs/adapt.md, tests/test_own_adapt.py | none (calls shadow.shadow_one and evaluate.run_eval) |
+| # | Feature | Tier / repo | Branch | New files | Existing files it may touch |
+| --- | --- | --- | --- | --- | --- |
+| F1 | Output contract check + CI gate | free | `feat/v09-contract-gate` | own/contract.py, docs/contract.md | own/prcheck.py (`--contract-gate`), throttle-pr action input `contract-gate` |
+| F2 | Confidence score | free | `feat/v09-confidence` | own/confidence.py, docs/confidence.md | own/evaluate.py (`--confidence`), own/report.py (`--quality-threshold`) |
+| F3 | Tool call health check | free | `feat/v09-toolcheck` | own/toolhealth.py, docs/toolcheck.md | own/shadow.py (`--toolcheck`) |
+| F4 | Drift watch | free | `feat/v09-drift` | own/drift.py, own/deprecations.json, docs/drift.md, examples/drift-workflow.yml | none |
+| E5 | Distillation on saved failures | paid | `feat/distill` | throttle_enterprise/distill/ | none in free repo |
+| E6 | GPU orchestration | paid | `feat/orchestrate` | throttle_enterprise/orchestrate.py, gpus.json | none (imports `throttle.fit`) |
+| E7 | Verified savings | paid | `feat/savings` | throttle_enterprise/savings.py, invoice importers | none (reads route ledger, capture, evals) |
+| E8 | Trust kit | paid | `feat/trust` | throttle_enterprise/trust/ (logreplay, audit, sso, install), release workflow of the enterprise repo | free repo: none (its release signing/SBOM is a separate free PR if you want it; see decisions) |
+| E9 | Dashboard | paid | `feat/dashboard` | throttle_enterprise/dashboard/ | none |
 
-Details per feature:
+Dropped from the earlier plan: prompt adaptation (not in the v0.9.0 scope).
 
-- **F1.** Contract inferred from baseline (API) answers in capture, per job or
-  workload type: JSON fields, types, required-ness (present in every baseline
-  sample), enum-like small value sets optional; tool call shape = tool names +
-  argument field paths/types. Candidate contract from shadow answers. `throttle
-  contract --candidate LABEL [--job J | --type T] [--json]` prints the diff;
-  exit 0 compatible, 6 breaking. `pr-check --contract-gate` adds a contract
-  column and exits non-zero on a breaking diff for any job the PR would move;
-  the throttle-pr action gets input `contract-gate: true|false` (default false).
-- **F2.** Per switch (type or job): n, quality delta = mean(item score) where
-  score = win +1 / tie 0 / loss -1 from the judge, or deterministic pass-rate
-  delta when no judge; 95% paired bootstrap CI (seeded from evalset sha);
-  deterministic check rates shown next to the judge; `recommend` false when the
-  CI crosses `-threshold`. `throttle confidence --candidate LABEL` reads the
-  latest eval; `eval --confidence` writes the block; `report --quality-threshold X`
-  refuses MOVE when the CI crosses it (shown as NEEDS MORE DATA with the reason).
-- **F3.** `throttle toolcheck --target {openai,anthropic,vllm,sglang,ollama,lmdeploy}
-  --url --model`: standard cases (single call, forced `tool_choice`, parallel
-  calls, nested object args, enum arg, no-tool-needed, multi-turn with tool
-  result, streaming tool call deltas). Classifies problems with stack-specific
-  fixes (missing `--enable-auto-tool-choice`, wrong/missing `--tool-call-parser`,
-  tool call text leaked into `content`, arguments not JSON, Ollama model lacks
-  tools template, Anthropic `tool_use` block shape). `shadow --toolcheck` runs it
-  first and refuses to shadow tool workloads on a failing target.
-- **F4.** `throttle drift save NAME --candidate LABEL` freezes the replay set;
-  `throttle drift run NAME` replays to the baseline provider and the candidate,
-  re-evaluates, compares to the saved baseline result, alerts on regressions
-  (verdict drop, check pass-rate CI below previous, contract break if F1 present);
-  `throttle drift check-models` compares provider model versions
-  (`/v1/models` + bundled `deprecations.json` with dates and sources) and flags
-  deprecated/changed models. Alerts: exit code, JSON, optional `--webhook-url-env`
-  (Slack-compatible POST; off by default). Schedule via an example GH workflow (cron).
-- **F5.** `throttle selfhost --trace FILE|--from-capture [--type T]`:
-  real token counts (in/out per request, concurrency, peak rps) from capture or
-  a trace file; for each stack, GPU type/count (reuse fit.py memory math) and a
-  serving config (vLLM/SGLang/LMDeploy flags, Ollama env/Modelfile params);
-  cost per 1M tokens = GPU $/h × count ÷ (throughput tokens/h) using measured
-  `throttle check` throughput when present (MEASURED), else labelled ESTIMATE
-  with the assumption printed. Output text + `--json`.
-- **F6.** `throttle savings-report [--month YYYY-MM] [--job J] --format json|md
-  [--out FILE]`: per job and per month, baseline cost (what the API would have
-  charged at list price for the real tokens) vs actual cost (API calls that
-  stayed + owned model cost from real tokens / GPU hours), net savings, and the
-  quality change from the latest eval (and F2 CI when present) in the same row.
-  Missing usage excluded and counted.
-- **F7.** `throttle replay-logs FILE` imports existing logs (OpenAI/Anthropic
-  request+response JSONL, OpenAI Batch output, LiteLLM, Langfuse/Helicone
-  exports where a clean mapping exists) into capture records, offline, with
-  redaction, so the whole loop runs without a proxy in the live path. Add a test
-  that importing and running every stage makes no socket at import time and no
-  network without explicit flags (no telemetry). Release workflow: SBOM
-  (CycloneDX) attached to the release, artifact attestations / Sigstore signatures
-  for wheel + sdist, every action pinned by SHA. SECURITY.md documents verifying.
-- **F8.** `throttle adapt --candidate LABEL [--type T] --url --model`: for each
-  type that is WORSE or fails a check, try a fixed, ordered list of prompt fixes
-  chosen from the failure (JSON-only instruction + schema echo, tool-use
-  instruction, strip/translate unsupported params, system-prompt merge for
-  models without system role, stop-sequence fix, length cap), re-shadow those
-  items under label `LABEL+adapt-<fix>`, re-eval, and report which fix (if any)
-  turns the verdict to BETTER / NO MATERIAL DIFFERENCE. Fixes are recorded with
-  the route so the router can apply them (approval still needs a passing eval on
-  the adapted prompt). Never rewrites user content, only wrapper/system text.
+## 7. Merge order
 
-## 5. Merge order
+Free repo:
+1. this PLAN branch (stacks, plugin seam, slots)
+2. R1 remove semantic cache
+3. R2 remove per-request routing
+4. F1 contract, 5. F2 confidence, 6. F3 toolcheck, 7. F4 drift
+8. lead: CHANGELOG, version 0.9.0, RELEASE_NOTES.md, release
+9. licensing PR: held; needs the maintainer's decision and contributor consent
 
-Least coupled first; consumers of a shared interface after its provider.
-
-1. PLAN (`release/v0.9.0-plan`): this file, `own/stacks.py`, registry lines, README slots.
-2. F7 trust kit (release workflow, independent)
-3. F1 contract (provides `contract`)
-4. F2 confidence (provides `confidence`, may use `contract`)
-5. F3 toolcheck (provides `toolhealth`)
-6. F6 savings report (may use `confidence`)
-7. F5 selfhost
-8. F4 drift (uses contract, confidence)
-9. F8 adapt (uses toolhealth, confidence)
-10. Lead: CHANGELOG, version 0.9.0, RELEASE_NOTES.md.
+Paid repo (after free 0.9.0 is on PyPI): E8 trust, E6 orchestrate, E7 savings, E5 distill, E9 dashboard.
