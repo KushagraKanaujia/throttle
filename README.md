@@ -459,7 +459,31 @@ Coming in v0.9.0.
 ### Drift watch
 
 <!-- F4:start -->
-Coming in v0.9.0.
+A model you moved to can change under you. The API ships a new snapshot under
+the same name. Your server gets a new build, a smaller context, or a re-pulled
+Ollama tag. Drift watch keeps the items you approved the switch on and reruns
+them.
+
+```bash
+# 1. Freeze the items and the result from your last `throttle eval`
+throttle drift save nightly --candidate qwen2.5-72b@vllm \
+  --candidate-url http://gpu-box:8000/v1 --candidate-target vllm
+
+# 2. Look for model changes and shutdown dates (no model calls)
+throttle drift check-models nightly
+
+# 3. Rerun the same items, only if a model changed. Exit 8 on a regression.
+throttle drift run nightly --if-changed \
+  --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+```
+
+It alerts when a verdict falls, a check's pass rate drops below the saved
+range (95% CI, MEASURED), candidate errors go up, the server stops listing the
+model, or a model you use has a provider shutdown date. Shutdown dates come
+from the providers' deprecation pages, copied by hand (check the date in the
+file). Slack alerts are off unless you pass `--webhook-url-env`. A cron example
+is in [examples/drift-workflow.yml](examples/drift-workflow.yml). Details:
+[docs/drift.md](docs/drift.md).
 <!-- F4:end -->
 
 ## How we keep numbers honest
