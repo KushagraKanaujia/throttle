@@ -425,11 +425,13 @@ class ParserAndPlanTests(unittest.TestCase):
                 "pr-check",
                 "pr-comment",
             }
-            # v0.9 commands appear once their module lands (PLAN.md).
+            # v0.9 commands appear once their module lands (PLAN.md), and an
+            # installed add-on may register more through the plugin seam.
             | {
                 name for name in ("contract", "confidence", "toolcheck", "drift")
                 if name in own_cli.commands()
-            },
+            }
+            | (own_cli.commands() - set(own_cli.STAGES)),
         )
 
     def test_platform_neutral_accelerator_options_build_a_metal_config(self) -> None:
