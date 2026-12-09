@@ -30,13 +30,39 @@ STAGES: dict[str, str] = {
     "jobs": "throttle.own.jobs",
     "pr-check": "throttle.own.prcheck",
     "pr-comment": "throttle.own.github",
+    # v0.9.0 free features: each line is owned by one feature branch (PLAN.md).
+    # A module that does not exist yet is skipped by _available().
+    "contract": "throttle.own.contract",          # F1 output contract check + CI gate
+    "confidence": "throttle.own.confidence",      # F2 confidence score per switch
+    "toolcheck": "throttle.own.toolhealth",       # F3 tool call health check
+    "drift": "throttle.own.drift",                # F4 drift watch
 }
+
+
+# Add-on packages register commands under this entry point group, as
+# ``name = "package.module"``. The module exposes add_parser and handle like a
+# stage. Throttle never imports an add-on by name; it only loads what is
+# installed and declared here. Built-in stages win on a name clash.
+PLUGIN_GROUP = "throttle.commands"
+
+
+def _plugin_paths() -> dict[str, str]:
+    from importlib.metadata import entry_points
+
+    paths: dict[str, str] = {}
+    for ep in entry_points(group=PLUGIN_GROUP):
+        if ep.name not in STAGES:
+            paths[ep.name] = ep.value
+    return paths
 
 
 def _available() -> dict[str, ModuleType]:
     modules: dict[str, ModuleType] = {}
-    for command, path in STAGES.items():
-        if importlib.util.find_spec(path) is None:
+    for command, path in {**STAGES, **_plugin_paths()}.items():
+        try:
+            if importlib.util.find_spec(path) is None:
+                continue
+        except ModuleNotFoundError:
             continue
         modules[command] = importlib.import_module(path)
     return modules
