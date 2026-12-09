@@ -2400,7 +2400,7 @@ class TopLevelHelpTest(unittest.TestCase):
         text = self.help_text()
         epilog = text.split("options:", 1)[1]
         order = ["throttle demo", "throttle capture", "throttle workloads", "throttle shadow", "throttle eval",
-                 "throttle report", "throttle route approve", "throttle refresh", "throttle jobs scan",
+                 "throttle report", "throttle jobs approve", "throttle refresh", "throttle jobs scan",
                  "throttle pr-check", "Serving tools (advanced)", "check ($/M tokens"]
         positions = [epilog.index(item) for item in order]
         self.assertEqual(positions, sorted(positions))
@@ -2409,10 +2409,11 @@ class TopLevelHelpTest(unittest.TestCase):
 
     def test_proxy_help_says_single_tenant(self) -> None:
         text = " ".join(self.help_text().split()).replace("single- tenant", "single-tenant")
-        self.assertIn("OpenAI-compatible caching proxy for one team (single-tenant)", text)
+        self.assertIn("OpenAI-compatible pass-through proxy for one team (single-tenant)", text)
 
-    def test_proxy_description_explains_the_per_caller_cache(self) -> None:
+    def test_proxy_description_says_requests_are_forwarded_and_deduped(self) -> None:
         text = " ".join(self.help_text("proxy").split())
         self.assertIn("Single tenant", text)
-        self.assertIn("Cached answers are kept apart per caller", text)
-        self.assertNotIn("one cache is shared by every caller", text)
+        self.assertIn("forwards requests", text)
+        self.assertIn("--no-dedup", text)
+        self.assertNotIn("cache", text.lower())

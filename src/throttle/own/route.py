@@ -1,27 +1,20 @@
-"""Stage 6, ROUTE: serve approved workload types from the model you own.
+"""Stage 6, SWITCH: serve switched AI jobs from the model you own, with fallback.
 
-``throttle route approve`` writes ``<root>/routes.json``::
-
-    {"<type>": {"candidate_label", "url", "model", "api_key_env",
-                "approved_at", "approved_eval_run_id", "eval_verdict",
-                "mode": "live" | "canary", "canary_rate", "forced"}}
-
-Approval is refused unless the latest ``throttle eval`` run for the candidate
-gave that type BETTER or NO MATERIAL DIFFERENCE. ``--force`` overrides the
-refusal; the route is then stored with ``forced: true`` and shown as FORCED in
-``route list``, in the capture startup output and in the savings statement.
+A job is switched with ``throttle jobs approve JOB`` (see :mod:`throttle.own.jobs`):
+a passing job eval of exactly the job's current version of the call. There is
+no other way to send traffic to your model. Throttle does not pick a model
+per request: no workload-type routes, no canary sampling.
 
 ``throttle capture --route`` hands every chat/messages request to
 :class:`Router` before forwarding it:
 
-1. The request is typed with ``workloads.classify`` from the request alone
-   (there is no response yet). Request-only typing can differ from what
-   ``throttle workloads`` says after the fact: for example "classification"
-   needs a short answer, which before the call can only be read from a small
-   ``max_tokens``.
-2. If the type has a route (and, in canary mode, the request is sampled), the
-   request is translated with ``records.to_openai_chat_request`` and sent to
-   the owned model.
+1. The request is matched to a job (the ``X-Throttle-Job`` header, else the
+   prompt template). Only a job that is switched, approved on this version
+   of the call, and that the request still fits (prompt templates, model,
+   tools, JSON mode) is served by your model. Everything else goes to the
+   API unchanged.
+2. The request is translated with ``records.to_openai_chat_request`` and sent
+   to the owned model.
 3. The owned answer is translated back to the client's wire format: an OpenAI
    chat completion, or an Anthropic message with tool calls as ``tool_use``
    blocks. The response's ``model`` is the owned model and the header
@@ -33,15 +26,20 @@ refusal; the route is then stored with ``forced: true`` and shown as FORCED in
    ``truncated``, ``empty_output``, ``invalid_json``, ``schema_invalid``,
    ``unknown_tool``, ``invalid_tool_arguments``.
 
+Each request is still labelled with a workload type (``workloads.classify``,
+from the request alone). The label never decides where a request goes; it
+keys the savings statement's per-type prompt-cache history and ``by_type``
+rows, so they stay comparable with earlier months.
+
 Limitations (MVP):
 
 * Streaming is not streamed. When the client asks for a stream and the owned
   model serves it, the owned model is called without streaming and the full
   answer is replayed as a short SSE stream in the client's format. Time to
   first token is therefore the owned model's full answer time.
-* Every routed request waits for the owned call first. A failed or doubtful
+* Every request of a switched job waits for the owned call first. A failed or doubtful
   owned answer adds the owned latency (up to ``timeout``) before the API call.
-* Requests with images, ``n`` > 1, or no messages are never routed.
+* Requests with images, ``n`` > 1, or no messages are never served by your model.
 * Low-confidence checks are cheap and explicit only: JSON is checked when the
   request set ``response_format``; a schema the validator does not support is
   not checked; a prompt that merely asks for JSON in words is not checked.
@@ -49,7 +47,7 @@ Limitations (MVP):
   ``cache_control``, ``tool_choice``) are not sent to the owned model.
 
 Realized-savings ledger: ``<root>/ledger/YYYY-MM.jsonl``, append-only, one
-line per owned-served request: exchange id, type, incumbent model, owned
+line per owned-served request: exchange id, job, type, incumbent model, owned
 tokens, and the serve-time list price with no cache discount (an upper bound,
 kept for audit). ``throttle route savings`` builds a realized-savings
 statement from it that you can audit:
@@ -60,7 +58,8 @@ statement from it that you can audit:
   API-served captures of the same type and model, is priced at the cached
   rate. No cache history means all input is priced at the cached rate.
 * Only routes approved on a passing eval count toward the net. Forced routes
-  are shown on their own line and never counted.
+  (``route approve --force``, removed in 0.9.0; they can only appear in older
+  ledgers) are shown on their own line and never counted.
 * Owned cost is GPU $/hr x GPUs x every hour of the calendar month
   (always-on, so 720 h for a 30-day month), or an operator-reported invoice.
   ``throttle report`` projects with an average month of 730 h instead.
@@ -74,13 +73,12 @@ import calendar
 import json
 import logging
 import os
-import random
 import sys
 import threading
 import time
 import uuid
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -91,15 +89,13 @@ from . import jobs as jobs_mod
 from . import pricing as pricing_mod
 from . import records
 from . import workloads
-from .evaluate import BETTER, NO_DIFF, SCHEMA_ID as EVAL_SCHEMA_ID, TRUNCATED_REASONS, _tool_names, validate_schema
+from .evaluate import SCHEMA_ID as EVAL_SCHEMA_ID, TRUNCATED_REASONS, _tool_names, validate_schema
 from .shadow import chat_url
 from ..evalcompare import parse_json_answer
 
 log = logging.getLogger("throttle.own.route")
 
 MODE_LIVE = "live"
-MODE_CANARY = "canary"
-PASSING = (BETTER, NO_DIFF)
 DEFAULT_TIMEOUT = 30.0
 LEDGER_SCHEMA = "throttle.own.ledger/1"
 SAVINGS_SCHEMA = "throttle.own.savings/2"
@@ -135,12 +131,15 @@ ASSUMPTION_OWNED = (
 
 
 # ---------------------------------------------------------------------------
-# Route table
+# The serving target of a switched job
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class Route:
+    """Where a switched job is served: built from the job's ``route`` in the
+    registry (``throttle jobs approve``)."""
+
     workload_type: str
     candidate_label: str
     url: str
@@ -150,41 +149,12 @@ class Route:
     approved_eval_run_id: str | None = None
     eval_verdict: str | None = None
     mode: str = MODE_LIVE
-    canary_rate: float | None = None
     forced: bool = False
-
-    def to_json(self) -> dict[str, Any]:
-        data = asdict(self)
-        data.pop("workload_type")
-        return data
 
     @classmethod
     def from_json(cls, workload_type: str, data: Mapping[str, Any]) -> "Route":
         known = set(cls.__dataclass_fields__) - {"workload_type"}  # type: ignore[attr-defined]
         return cls(workload_type=workload_type, **{k: v for k, v in data.items() if k in known})
-
-
-def routes_path(root: Path) -> Path:
-    return root / "routes.json"
-
-
-def load_routes(root: Path) -> dict[str, Route]:
-    path = routes_path(root)
-    if not path.exists():
-        return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"{path}: expected an object keyed by workload type")
-    return {kind: Route.from_json(kind, entry) for kind, entry in data.items() if isinstance(entry, Mapping)}
-
-
-def save_routes(root: Path, routes: Mapping[str, Route]) -> None:
-    path = routes_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{uuid.uuid4().hex[:8]}.tmp")
-    tmp.write_text(json.dumps({k: r.to_json() for k, r in sorted(routes.items())}, indent=2, sort_keys=True) + "\n",
-                   encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def latest_eval(root: Path, label: str) -> dict[str, Any] | None:
@@ -202,59 +172,6 @@ def latest_eval(root: Path, label: str) -> dict[str, Any] | None:
         if best is None or str(doc.get("ts", "")) > str(best.get("ts", "")):
             best = doc
     return best
-
-
-@dataclass
-class ApprovalCheck:
-    ok: bool
-    run_id: str | None
-    verdict: str | None
-    reason: str
-
-
-def check_approval(root: Path, workload_type: str, label: str, model: str) -> ApprovalCheck:
-    doc = latest_eval(root, label)
-    if doc is None:
-        return ApprovalCheck(False, None, None, f"no eval run found for {label}. Run: throttle eval --candidate {label}")
-    run_id = doc.get("run_id")
-    entry = (doc.get("types") or {}).get(workload_type)
-    if not isinstance(entry, Mapping):
-        return ApprovalCheck(False, run_id, None, f"latest eval run {run_id} for {label} has no result for type {workload_type}")
-    verdict = entry.get("verdict")
-    if verdict not in PASSING:
-        return ApprovalCheck(False, run_id, verdict,
-                             f"latest eval run {run_id} gave {workload_type} the verdict {verdict}; "
-                             f"approval needs {BETTER} or {NO_DIFF}")
-    evaluated_model = doc.get("candidate_model")
-    if evaluated_model and evaluated_model != model:
-        return ApprovalCheck(False, run_id, verdict,
-                             f"latest eval run {run_id} measured model {evaluated_model}, not {model}")
-    return ApprovalCheck(True, run_id, verdict, f"latest eval run {run_id} gave {workload_type} {verdict}")
-
-
-def approve(root: Path, workload_type: str, label: str, url: str, model: str, *, api_key_env: str | None = None,
-            canary: float | None = None, force: bool = False) -> tuple[Route | None, ApprovalCheck]:
-    check = check_approval(root, workload_type, label, model)
-    if not check.ok and not force:
-        return None, check
-    route = Route(
-        workload_type=workload_type, candidate_label=label, url=url, model=model, api_key_env=api_key_env,
-        approved_at=records.utc_now_iso(), approved_eval_run_id=check.run_id, eval_verdict=check.verdict,
-        mode=MODE_CANARY if canary is not None else MODE_LIVE, canary_rate=canary, forced=not check.ok,
-    )
-    routes = load_routes(root)
-    routes[workload_type] = route
-    save_routes(root, routes)
-    return route, check
-
-
-def revoke(root: Path, workload_type: str) -> bool:
-    routes = load_routes(root)
-    if workload_type not in routes:
-        return False
-    del routes[workload_type]
-    save_routes(root, routes)
-    return True
 
 
 # ---------------------------------------------------------------------------
@@ -449,9 +366,10 @@ def routable(request: Mapping[str, Any], norm: records.Normalized) -> bool:
 
 
 class Router:
-    """Decides, per request, whether the owned model answers it. Reads
-    ``routes.json`` again whenever it changes, so approve and revoke take
-    effect on the next request without a restart."""
+    """Serves the requests of switched jobs from the owned model, with
+    fallback. Reads the job registry again whenever it changes, so
+    ``jobs approve`` and ``jobs undo`` take effect on the next request
+    without a restart."""
 
     def __init__(
         self,
@@ -459,7 +377,6 @@ class Router:
         *,
         prices: pricing_mod.PriceTable | None = None,
         timeout: float = DEFAULT_TIMEOUT,
-        seed: int | None = None,
         classify: Callable[[records.Exchange, records.Normalized], str] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
@@ -467,41 +384,20 @@ class Router:
         self.prices = prices or pricing_mod.load_prices()
         self.timeout = timeout
         self.classify = classify or workloads.classify
-        self._rng = random.Random(seed)
         self._transport = transport
         self._client: httpx.AsyncClient | None = None
-        self._routes: dict[str, Route] = {}
-        self._routes_key: tuple[int, int] | None = None
         self._ledger_lock = threading.Lock()
         self.stats: Counter[str] = Counter()
         self.jobs = jobs_mod.RegistryCache(self.root)
-
-    def routes(self) -> dict[str, Route]:
-        path = routes_path(self.root)
-        try:
-            stat = path.stat()
-            key = (stat.st_mtime_ns, stat.st_size)
-        except FileNotFoundError:
-            self._routes, self._routes_key = {}, None
-            return self._routes
-        if key != self._routes_key:
-            self._routes = load_routes(self.root)
-            self._routes_key = key
-        return self._routes
-
-    def sampled(self, route: Route) -> bool:
-        if route.mode != MODE_CANARY:
-            return True
-        rate = min(1.0, max(0.0, float(route.canary_rate or 0.0)))
-        return self._rng.random() < rate
 
     def job_route(self, entry: jobs_mod.JobEntry, norm: records.Normalized, kind: str,
                   model: str | None = None) -> Route | None:
         """The route of a tracked job: only while it is moved and the request
         still fits the version of the call it was approved on (prompt, model,
-        tools, JSON mode)."""
+        tools, JSON mode). A job approved with the removed ``--canary`` is not
+        served until it is approved again."""
         data = self.jobs.approved_route(entry, norm, model)
-        if data is None:
+        if data is None or data.get("mode", MODE_LIVE) != MODE_LIVE:
             return None
         return Route.from_json(kind, data)
 
@@ -512,14 +408,14 @@ class Router:
             request=dict(request), response=None, status=200, latency_ms=0.0, redaction=records.REDACTION_OFF,
         )
         norm = records.normalize(exchange)
+        # The type is a label for the savings statement; it never picks a model.
         kind = self.classify(exchange, norm)
         decision = RouteDecision(workload_type=kind)
         decision.job = self.jobs.match(exchange, norm, job)
         entry = self.jobs.tracked(decision.job)
-        # A tracked job runs where its own state says; type routes are only
-        # for traffic that is not a tracked job.
-        route = self.job_route(entry, norm, kind, exchange.model) if entry is not None else self.routes().get(kind)
-        if route is None or not routable(request, norm) or not self.sampled(route):
+        # Only a switched job is ever served by the owned model.
+        route = self.job_route(entry, norm, kind, exchange.model) if entry is not None else None
+        if route is None or not routable(request, norm):
             self.stats["api"] += 1
             return decision
         decision.route = route
@@ -591,12 +487,22 @@ class Router:
             self._client = None
 
     def describe(self) -> list[str]:
-        routes = self.routes()
-        if not routes:
-            return [f"Routing is on, but {routes_path(self.root)} has no approved routes: everything goes to the API."]
-        lines = ["Routing is on. These workload types are served by your own model:"]
-        lines += ["  " + _route_line(r) for r in routes.values()]
-        lines.append("Anything doubtful (error, cut off, empty, bad JSON, unknown tool) goes to the API unchanged.")
+        moved = sorted((e for e in self.jobs.entries().values() if e.status == jobs_mod.MOVED and e.route),
+                       key=lambda e: e.job)
+        if not moved:
+            return [f"Switching is on, but no job is switched to your model in {jobs_mod.registry_path(self.root)}: "
+                    "everything goes to the API. Switch one with: throttle jobs approve JOB ..."]
+        lines = ["Switching is on. These jobs are served by your own model:"]
+        for entry in moved:
+            route = entry.route or {}
+            if route.get("mode", MODE_LIVE) != MODE_LIVE:
+                lines.append(f"  {entry.job}: approved with --canary, which was removed in 0.9.0. Not served; "
+                             f"approve it again with: throttle jobs approve {entry.job} ...")
+                continue
+            lines.append(f"  {entry.job} -> {route.get('candidate_label')} ({route.get('model')} at {route.get('url')})")
+        lines.append("Only requests that still match the approved version of the call are served; "
+                     "everything else goes to the API.")
+        lines.append("Anything doubtful (error, cut off, empty, bad JSON, unknown tool) falls back to the API unchanged.")
         lines.append("Streamed requests served by your model arrive in one burst after the full answer (MVP).")
         return lines
 
@@ -902,74 +808,20 @@ def render_statement(doc: Mapping[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
-APPROVE_DESCRIPTION = """\
-Route one kind of AI job (one workload type) to your model.
-
-The eval gate: approval is refused unless the latest `throttle eval` run for
---candidate gave this type BETTER or NO MATERIAL DIFFERENCE, and that run
-tested the same --model. Anything else (WORSE, INCONCLUSIVE, INSUFFICIENT
-DATA, no eval at all) is refused with the reason.
-
---canary RATE serves only that share of the type's requests from your model,
-for example 0.1 for one in ten. The rest go to the API as before. Raise it by
-approving again with a bigger rate, or drop --canary to serve all of them.
-
---force skips the gate. The route is then marked FORCED in `route list`, in
-the capture startup output and in `route savings`, and its avoided cost is
-never counted in the net.
-
-Either way, a request your model gets wrong in a way Throttle can check
-(error, timeout, cut off, bad JSON, bad tool call) falls back to the API.
-Serve approved routes with: throttle capture --route
-Undo with: throttle route revoke --type TYPE
-"""
-
-
-def _route_line(route: Route) -> str:
-    mode = f"canary {route.canary_rate:.0%}" if route.mode == MODE_CANARY else "live"
-    forced = "  FORCED (no passing eval)" if route.forced else ""
-    return f"{route.workload_type:<15} -> {route.candidate_label} ({route.model} at {route.url}), {mode}{forced}"
-
-
-def _rate(value: str) -> float:
-    rate = float(value)
-    if not 0.0 < rate <= 1.0:
-        raise argparse.ArgumentTypeError("canary rate must be in (0, 1]")
-    return rate
-
-
 def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser(
         "route",
-        help="serve approved workload types from the cheaper model, and show the realized savings",
+        help="realized-savings statement for the jobs your own model served",
         description=(
-            "Approve a workload type for your own model once `throttle eval` shows it is as good as the API, "
-            "then run `throttle capture --route`. Doubtful answers fall back to the API unchanged."
+            "Switch a job to your model with `throttle jobs approve JOB ...` and serve it with "
+            "`throttle capture --route`; doubtful answers fall back to the API unchanged. "
+            "`throttle route savings` then shows what your model actually saved, month by month."
         ),
     )
     dir_help = "data folder (default: ~/.throttle/own or $THROTTLE_OWN_DIR)"
     parser.add_argument("--dir", type=Path, default=None, help=dir_help)
-    actions = parser.add_subparsers(dest="route_action", metavar="{approve,list,revoke,savings}")
+    actions = parser.add_subparsers(dest="route_action", metavar="{savings}")
     actions.required = True
-
-    a = actions.add_parser(
-        "approve",
-        help="route one workload type to your model (needs a passing eval)",
-        description=APPROVE_DESCRIPTION,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    a.add_argument("--type", required=True, choices=records.WORKLOAD_TYPES, dest="workload_type")
-    a.add_argument("--candidate", required=True, help="candidate label used in throttle shadow / eval")
-    a.add_argument("--url", required=True, help="OpenAI-compatible server, e.g. http://gpu-box:8000/v1")
-    a.add_argument("--model", required=True, help="model name the server expects")
-    a.add_argument("--api-key-env", default=None, metavar="VAR", help="environment variable with the server's key")
-    a.add_argument("--canary", type=_rate, default=None, metavar="RATE", help="serve only this share, e.g. 0.1")
-    a.add_argument("--force", action="store_true", help="approve without a passing eval (marked FORCED everywhere)")
-
-    actions.add_parser("list", help="show approved routes")
-
-    r = actions.add_parser("revoke", help="stop routing a workload type (takes effect on the next request)")
-    r.add_argument("--type", required=True, dest="workload_type")
 
     s = actions.add_parser("savings", help="realized-savings statement for one month")
     s.add_argument("--month", default=None, help="YYYY-MM (default: this month, UTC)")
@@ -980,61 +832,19 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     s.add_argument("--prices", type=Path, default=None, metavar="FILE",
                    help="JSON price file that replaces or adds entries (labelled ASSUMED)")
     s.add_argument("--json", action="store_true")
-    for sub in (a, s):
-        sub.add_argument("--dir", type=Path, default=argparse.SUPPRESS, help=dir_help)
-    for name in ("list", "revoke"):
-        actions.choices[name].add_argument("--dir", type=Path, default=argparse.SUPPRESS, help=dir_help)
+    s.add_argument("--dir", type=Path, default=argparse.SUPPRESS, help=dir_help)
 
 
 def handle(args: argparse.Namespace) -> int:
     root = Path(args.dir).expanduser() if getattr(args, "dir", None) else records.default_root()
     action = args.route_action
     try:
-        if action == "approve":
-            return _approve(args, root)
-        if action == "list":
-            return _list(root)
-        if action == "revoke":
-            if revoke(root, args.workload_type):
-                print(f"Revoked: {args.workload_type} goes to the API from the next request.")
-                return EXIT_OK
-            print(f"throttle route revoke: no route for {args.workload_type}.", file=sys.stderr)
-            return EXIT_FAILED
         if action == "savings":
             return _savings(args, root)
     except ValueError as exc:
         print(f"throttle route {action}: {exc}", file=sys.stderr)
         return EXIT_USAGE
     return EXIT_USAGE
-
-
-def _approve(args: argparse.Namespace, root: Path) -> int:
-    route, check = approve(root, args.workload_type, args.candidate, args.url, args.model,
-                           api_key_env=args.api_key_env, canary=args.canary, force=args.force)
-    if route is None:
-        print(f"throttle route approve: refused. {check.reason}.", file=sys.stderr)
-        print("  Approve only what the eval shows is as good as the API, or pass --force (marked FORCED).",
-              file=sys.stderr)
-        return EXIT_FAILED
-    if route.forced:
-        print(f"FORCED: {check.reason}. Route stored with forced: true and flagged everywhere.")
-    else:
-        print(f"Approved: {check.reason}.")
-    print("  " + _route_line(route))
-    print("  Serve it with: throttle capture --route")
-    return EXIT_OK
-
-
-def _list(root: Path) -> int:
-    routes = load_routes(root)
-    if not routes:
-        print(f"No approved routes in {routes_path(root)}. Everything goes to the API.")
-        return EXIT_OK
-    for route in routes.values():
-        print(_route_line(route))
-        print(f"    approved {route.approved_at}, eval run {route.approved_eval_run_id or '(none)'}: "
-              f"{route.eval_verdict or 'no verdict'}")
-    return EXIT_OK
 
 
 def _savings(args: argparse.Namespace, root: Path) -> int:

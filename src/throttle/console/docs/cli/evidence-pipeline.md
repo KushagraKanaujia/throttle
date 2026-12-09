@@ -70,9 +70,6 @@ usage: throttle plan [-h] [--run-mode {smoke,benchmark}] --model MODEL
                      [--variant {baseline,candidate,unspecified}]
                      [--sequence-position SEQUENCE_POSITION]
                      [--evidence-source {unverified_endpoint,live_inference,synthetic_validation}]
-                     [--enable-cache] [--cache-ttl-seconds CACHE_TTL_SECONDS]
-                     [--cache-max-size CACHE_MAX_SIZE]
-                     [--cache-similarity-threshold CACHE_SIMILARITY_THRESHOLD]
 
 options:
   -h, --help            show this help message and exit
@@ -163,16 +160,6 @@ options:
   --variant {baseline,candidate,unspecified}
   --sequence-position SEQUENCE_POSITION
   --evidence-source {unverified_endpoint,live_inference,synthetic_validation}
-  --enable-cache        Enable similarity-based semantic caching to bypass API
-                        requests
-  --cache-ttl-seconds CACHE_TTL_SECONDS
-                        Time-to-live for cached responses in seconds
-  --cache-max-size CACHE_MAX_SIZE
-                        Maximum number of items to hold in the cache (FIFO
-                        eviction)
-  --cache-similarity-threshold CACHE_SIMILARITY_THRESHOLD
-                        Jaccard similarity threshold [0.0 - 1.0] for a cache
-                        hit
 ```
 
 </details>
@@ -225,9 +212,6 @@ usage: throttle smoke [-h] --model MODEL --url URL [--api-key-env NAME]
                       [--variant {baseline,candidate,unspecified}]
                       [--sequence-position SEQUENCE_POSITION]
                       [--evidence-source {unverified_endpoint,live_inference,synthetic_validation}]
-                      [--enable-cache] [--cache-ttl-seconds CACHE_TTL_SECONDS]
-                      [--cache-max-size CACHE_MAX_SIZE]
-                      [--cache-similarity-threshold CACHE_SIMILARITY_THRESHOLD]
                       [--output OUTPUT]
 
 options:
@@ -318,16 +302,6 @@ options:
   --variant {baseline,candidate,unspecified}
   --sequence-position SEQUENCE_POSITION
   --evidence-source {unverified_endpoint,live_inference,synthetic_validation}
-  --enable-cache        Enable similarity-based semantic caching to bypass API
-                        requests
-  --cache-ttl-seconds CACHE_TTL_SECONDS
-                        Time-to-live for cached responses in seconds
-  --cache-max-size CACHE_MAX_SIZE
-                        Maximum number of items to hold in the cache (FIFO
-                        eviction)
-  --cache-similarity-threshold CACHE_SIMILARITY_THRESHOLD
-                        Jaccard similarity threshold [0.0 - 1.0] for a cache
-                        hit
   --output OUTPUT
 ```
 
@@ -382,10 +356,6 @@ usage: throttle benchmark [-h] --model MODEL --url URL [--api-key-env NAME]
                           [--variant {baseline,candidate,unspecified}]
                           [--sequence-position SEQUENCE_POSITION]
                           [--evidence-source {unverified_endpoint,live_inference,synthetic_validation}]
-                          [--enable-cache]
-                          [--cache-ttl-seconds CACHE_TTL_SECONDS]
-                          [--cache-max-size CACHE_MAX_SIZE]
-                          [--cache-similarity-threshold CACHE_SIMILARITY_THRESHOLD]
                           [--output OUTPUT]
 
 options:
@@ -476,16 +446,6 @@ options:
   --variant {baseline,candidate,unspecified}
   --sequence-position SEQUENCE_POSITION
   --evidence-source {unverified_endpoint,live_inference,synthetic_validation}
-  --enable-cache        Enable similarity-based semantic caching to bypass API
-                        requests
-  --cache-ttl-seconds CACHE_TTL_SECONDS
-                        Time-to-live for cached responses in seconds
-  --cache-max-size CACHE_MAX_SIZE
-                        Maximum number of items to hold in the cache (FIFO
-                        eviction)
-  --cache-similarity-threshold CACHE_SIMILARITY_THRESHOLD
-                        Jaccard similarity threshold [0.0 - 1.0] for a cache
-                        hit
   --output OUTPUT
 ```
 
@@ -540,10 +500,6 @@ usage: throttle golden [-h] --model MODEL --url URL [--api-key-env NAME]
                        [--variant {baseline,candidate,unspecified}]
                        [--sequence-position SEQUENCE_POSITION]
                        [--evidence-source {unverified_endpoint,live_inference,synthetic_validation}]
-                       [--enable-cache]
-                       [--cache-ttl-seconds CACHE_TTL_SECONDS]
-                       [--cache-max-size CACHE_MAX_SIZE]
-                       [--cache-similarity-threshold CACHE_SIMILARITY_THRESHOLD]
                        --baseline-config NAME=VALUE
                        --candidate-config NAME=VALUE [--dry-run]
                        [--output-dir OUTPUT_DIR] [--operator OPERATOR]
@@ -645,16 +601,6 @@ options:
   --variant {baseline,candidate,unspecified}
   --sequence-position SEQUENCE_POSITION
   --evidence-source {unverified_endpoint,live_inference,synthetic_validation}
-  --enable-cache        Enable similarity-based semantic caching to bypass API
-                        requests
-  --cache-ttl-seconds CACHE_TTL_SECONDS
-                        Time-to-live for cached responses in seconds
-  --cache-max-size CACHE_MAX_SIZE
-                        Maximum number of items to hold in the cache (FIFO
-                        eviction)
-  --cache-similarity-threshold CACHE_SIMILARITY_THRESHOLD
-                        Jaccard similarity threshold [0.0 - 1.0] for a cache
-                        hit
   --baseline-config, --baseline-engine-flag NAME=VALUE
                         verified baseline treatment as canonical
                         max_num_seqs=INTEGER (1..2147483647)

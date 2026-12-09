@@ -41,9 +41,8 @@ when the request still matches the version that was approved: every
 readable prompt template, the model, tools and JSON mode
 (:func:`request_fits_site`).
 
-Once a job is in the registry, only its own state decides where it runs;
-workload-type routes (``throttle route approve --type``) apply only to
-traffic that is not a tracked job.
+Only a moved job is ever served by your model; traffic that is not a moved
+job goes to the API. There is no per-request routing by kind of work.
 
 Matching traffic to jobs: the ``X-Throttle-Job`` header when the app sends
 one (see :mod:`throttle.own.tag`), else the prompt template: the job's system
@@ -456,8 +455,8 @@ def latest_job_result(root: Path, job: str, candidate: str | None = None,
     return None
 
 
-def approve_job(root: Path, job: str, label: str, url: str, model: str, *, api_key_env: str | None = None,
-                canary: float | None = None) -> tuple[JobEntry | None, str]:
+def approve_job(root: Path, job: str, label: str, url: str, model: str, *, api_key_env: str | None = None
+                ) -> tuple[JobEntry | None, str]:
     """Move a job to your model. Refused unless the newest job eval for
     ``label`` on the job's current prompt said BETTER or NO MATERIAL DIFFERENCE."""
     registry = load_registry(root)
@@ -491,7 +490,7 @@ def approve_job(root: Path, job: str, label: str, url: str, model: str, *, api_k
     entry.route = {
         "candidate_label": label, "url": url, "model": model, "api_key_env": api_key_env,
         "approved_at": records.utc_now_iso(), "approved_eval_run_id": doc.get("run_id"), "eval_verdict": verdict,
-        "mode": "canary" if canary is not None else "live", "canary_rate": canary, "forced": False,
+        "mode": "live", "forced": False,
         "prompt_fingerprint": fingerprint, "site_key": site_key,
     }
     entry.status = MOVED
@@ -786,7 +785,6 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     a.add_argument("--url", required=True, help="OpenAI-compatible server, e.g. http://gpu-box:8000/v1")
     a.add_argument("--model", required=True)
     a.add_argument("--api-key-env", default=None, metavar="VAR")
-    a.add_argument("--canary", type=float, default=None, metavar="RATE")
 
     for name, text in (("undo", "send a moved job back to the API (it stays in testing)"),
                        ("pin", "keep a job on the API for good; Throttle will not move it"),
@@ -833,11 +831,8 @@ def handle(args: argparse.Namespace, *, transport: httpx.AsyncBaseTransport | No
         if action == "eval":
             return _eval(args, root, transport)
         if action == "approve":
-            canary = args.canary
-            if canary is not None and not 0.0 < canary <= 1.0:
-                raise ValueError("--canary must be in (0, 1]")
             entry, reason = approve_job(root, args.job, args.candidate, args.url, args.model,
-                                        api_key_env=args.api_key_env, canary=canary)
+                                        api_key_env=args.api_key_env)
             if entry is None:
                 print(f"throttle jobs approve: refused. {reason}.", file=sys.stderr)
                 return EXIT_FAILED

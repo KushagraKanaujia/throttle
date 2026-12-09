@@ -1,13 +1,13 @@
 """Integration tests for proxy against a real inference backend.
 
-These tests verify cache behavior, scope isolation, in-flight deduplication,
-streaming, and error handling with real HTTP calls against OpenAI-compatible backends.
+These tests verify that the pass-through proxy forwards requests, coalesces
+concurrent identical ones, streams,
+and propagates errors, with real HTTP calls against OpenAI-compatible backends.
 
 Backend and model can be configured via environment variables:
 - BACKEND_URL: Backend server URL (default: http://localhost:11434 for Ollama)
-- BACKEND_URL_2: Secondary backend URL for MODEL_2 (default: same as BACKEND_URL)
 - BACKEND_MODEL: Model name (default: llama3.2:1b for Ollama)
-- BACKEND_MODEL_2: Secondary model name (default: llama3.2:3b for Ollama)
+- BACKEND_MODEL_2: Secondary model name on the same backend (default: llama3.2:3b for Ollama)
 
 Tests are skipped if no backend is available rather than failing.
 """
@@ -25,7 +25,7 @@ import uvicorn
 
 from throttle.proxy import ProxyServer
 
-# The proxy only caches and dedupes requests that carry a key.
+# OpenAI SDKs always send a key; the proxy forwards it as sent.
 AUTH = {"Authorization": "Bearer test-key"}
 
 
@@ -62,7 +62,6 @@ def is_backend_available(backend_url: str) -> bool:
 
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:11434")
-BACKEND_URL_2 = os.getenv("BACKEND_URL_2", os.getenv("BACKEND_URL", "http://localhost:11434"))
 BACKEND_MODEL = os.getenv("BACKEND_MODEL", "llama3.2:1b")
 BACKEND_MODEL_2 = os.getenv("BACKEND_MODEL_2", "llama3.2:3b")
 SKIP_REASON = f"Backend not available at {BACKEND_URL}"
@@ -73,19 +72,9 @@ class ProxyIntegrationTests(unittest.IsolatedAsyncioTestCase):
     """Integration tests with real Ollama backend."""
 
     async def asyncSetUp(self):
-        """Start proxy server with cache enabled."""
-        # Build model-to-backend mapping
-        # If BACKEND_URL_2 differs from BACKEND_URL, route BACKEND_MODEL_2 to it
-        model_backends = {}
-        if BACKEND_URL_2 != BACKEND_URL:
-            model_backends[BACKEND_MODEL_2] = BACKEND_URL_2
-
+        """Start the proxy server."""
         self.proxy = ProxyServer(
             backend_url=BACKEND_URL,
-            enable_cache=True,
-            cache_ttl_seconds=3600,
-            cache_max_size=100,
-            model_backends=model_backends if model_backends else None,
         )
 
         app = self.proxy.app
@@ -159,240 +148,56 @@ class ProxyIntegrationTests(unittest.IsolatedAsyncioTestCase):
             response.raise_for_status()
             return response.json()
 
-    async def test_cache_miss_then_hit_on_exact_repeat(self):
-        """Cache miss on first request, hit on exact repeat with identical response."""
+    async def test_repeated_request_reaches_backend_each_time(self):
+        """No answer is stored: an exact repeat goes to the backend again."""
         messages = [{"role": "user", "content": "What is 2+2?"}]
+        before = (await self._get_health())["backend_calls"]
 
-        # First request - cache miss
-        health_before = await self._get_health()
-        misses_before = health_before.get("cache_stats", {}).get("misses", 0)
+        for _ in range(2):
+            response = await self._make_request(messages, max_tokens=20)
+            self.assertTrue(response["choices"][0]["message"]["content"])
 
-        response1 = await self._make_request(messages)
+        after = (await self._get_health())["backend_calls"]
+        self.assertEqual(after, before + 2)
 
-        health_after_first = await self._get_health()
-        misses_after_first = health_after_first.get("cache_stats", {}).get("misses", 0)
-        hits_after_first = health_after_first.get("cache_stats", {}).get("hits", 0)
+    async def test_concurrent_identical_requests_are_coalesced(self):
+        """Concurrent identical requests share backend calls; every client gets an answer."""
+        messages = [{"role": "user", "content": "Say hello in one word."}]
+        before = await self._get_health()
 
-        self.assertEqual(misses_after_first, misses_before + 1, "First request should be cache miss")
-
-        # Second request - cache hit
-        response2 = await self._make_request(messages)
-
-        health_after_second = await self._get_health()
-        hits_after_second = health_after_second.get("cache_stats", {}).get("hits", 0)
-
-        self.assertEqual(hits_after_second, hits_after_first + 1, "Second request should be cache hit")
-
-        # Responses should be identical
-        self.assertEqual(
-            response1.get("choices", [{}])[0].get("message", {}).get("content"),
-            response2.get("choices", [{}])[0].get("message", {}).get("content"),
-            "Cached response content should match original"
+        results = await asyncio.gather(
+            *[self._make_request(messages, max_tokens=10) for _ in range(3)]
         )
+        self.assertEqual(len(results), 3)
+        for result in results:
+            self.assertTrue(result["choices"][0]["message"]["content"])
 
-    async def test_exact_repeat_hits_paraphrase_misses_current_behavior(self):
-        """CURRENT BEHAVIOR: Exact repeat hits cache, paraphrase misses, unrelated misses.
+        after = await self._get_health()
+        backend = after["backend_calls"] - before["backend_calls"]
+        shared = after["deduplicated_requests"] - before["deduplicated_requests"]
+        self.assertEqual(backend + shared, 3)
+        self.assertGreaterEqual(backend, 1)
 
-        This test documents current behavior with Jaccard similarity at 0.85 threshold.
-        Paraphrases are NOT cached because lexical similarity is too strict.
-        When semantic cache lands, update this test to expect paraphrase hits.
-        """
-        original = [{"role": "user", "content": "What is the capital of France?"}]
-        exact_repeat = [{"role": "user", "content": "What is the capital of France?"}]
-        paraphrase = [{"role": "user", "content": "Tell me the capital city of France"}]
-        unrelated = [{"role": "user", "content": "What is the square root of 144?"}]
-
-        # Prime cache with original
-        await self._make_request(original)
-        health_after_prime = await self._get_health()
-        backend_after_prime = health_after_prime.get("cache_stats", {}).get("backend_calls", 0)
-
-        # Exact repeat should hit cache
-        await self._make_request(exact_repeat)
-        health_after_exact = await self._get_health()
-        hits_after_exact = health_after_exact.get("cache_stats", {}).get("hits", 0)
-        backend_after_exact = health_after_exact.get("cache_stats", {}).get("backend_calls", 0)
-
-        self.assertEqual(hits_after_exact, 1, "Exact repeat should hit cache")
-        self.assertEqual(backend_after_exact, backend_after_prime, "Exact repeat should not hit backend")
-
-        # CURRENT BEHAVIOR: Paraphrase misses cache (Jaccard too strict)
-        # When semantic cache lands, expect this to be a hit
-        await self._make_request(paraphrase)
-        health_after_paraphrase = await self._get_health()
-        backend_after_paraphrase = health_after_paraphrase.get("cache_stats", {}).get("backend_calls", 0)
-
-        self.assertEqual(
-            backend_after_paraphrase,
-            backend_after_exact + 1,
-            "CURRENT: Paraphrase should miss cache and hit backend"
+    async def test_streaming_response(self):
+        """Streaming requests come back as SSE chunks with content."""
+        messages = [{"role": "user", "content": "Count from 1 to 3"}]
+        result = await self._make_request(messages, stream=True, max_tokens=20)
+        content = "".join(
+            chunk["choices"][0]["delta"].get("content", "")
+            for chunk in result["chunks"]
+            if chunk.get("choices")
         )
-
-        # Unrelated query should miss
-        await self._make_request(unrelated)
-        health_after_unrelated = await self._get_health()
-        backend_after_unrelated = health_after_unrelated.get("cache_stats", {}).get("backend_calls", 0)
-
-        self.assertEqual(
-            backend_after_unrelated,
-            backend_after_paraphrase + 1,
-            "Unrelated query should miss cache and hit backend"
-        )
-
-    async def test_scope_isolation_different_parameters(self):
-        """Different model, temperature, max_tokens each reach backend separately."""
-        messages = [{"role": "user", "content": "Count to three"}]
-
-        health_before = await self._get_health()
-        backend_calls_before = health_before.get("cache_stats", {}).get("backend_calls", 0)
-
-        # Same messages, different model
-        await self._make_request(messages)
-        await self._make_request(messages, model=BACKEND_MODEL_2)
-
-        # Same messages and model, different temperature
-        await self._make_request(messages, temperature=0.7)
-        await self._make_request(messages, temperature=0.9)
-
-        # Same messages and model, different max_tokens
-        await self._make_request(messages, max_tokens=10)
-        await self._make_request(messages, max_tokens=20)
-
-        health_after = await self._get_health()
-        backend_calls_after = health_after.get("cache_stats", {}).get("backend_calls", 0)
-
-        # Each unique scope should hit the backend
-        # model variants: 2, temperature variants: 2, max_tokens variants: 2
-        # Total unique scopes: 6
-        expected_calls = backend_calls_before + 6
-
-        self.assertEqual(
-            backend_calls_after,
-            expected_calls,
-            f"Each unique scope should hit backend: expected {expected_calls} calls, got {backend_calls_after}"
-        )
-
-    async def test_scope_variants_coexisting(self):
-        """Prime model A, then B, then A again - A should still be cached."""
-        messages = [{"role": "user", "content": "Say hello"}]
-
-        # Prime model A cache
-        await self._make_request(messages)
-        health_after_a1 = await self._get_health()
-        hits_after_a1 = health_after_a1.get("cache_stats", {}).get("hits", 0)
-
-        # Use model B - different cache scope
-        await self._make_request(messages, model=BACKEND_MODEL_2)
-
-        # Use model A again - should hit its cache
-        await self._make_request(messages)
-        health_after_a2 = await self._get_health()
-        hits_after_a2 = health_after_a2.get("cache_stats", {}).get("hits", 0)
-
-        self.assertEqual(
-            hits_after_a2,
-            hits_after_a1 + 1,
-            "Model A cache should survive after using model B"
-        )
-
-    async def test_inflight_deduplication_concurrent_identical_requests(self):
-        """5 concurrent identical requests result in exactly one backend call."""
-        messages = [{"role": "user", "content": "What is the meaning of life?"}]
-
-        health_before = await self._get_health()
-        backend_calls_before = health_before.get("cache_stats", {}).get("backend_calls", 0)
-
-        # Launch 5 concurrent identical requests
-        tasks = [
-            self._make_request(messages)
-            for _ in range(5)
-        ]
-        responses = await asyncio.gather(*tasks)
-
-        health_after = await self._get_health()
-        backend_calls_after = health_after.get("cache_stats", {}).get("backend_calls", 0)
-
-        # Exactly one should reach backend (in-flight deduplication worked)
-        self.assertEqual(
-            backend_calls_after,
-            backend_calls_before + 1,
-            "Exactly one request should reach backend"
-        )
-
-        # All responses should be identical
-        first_content = responses[0].get("choices", [{}])[0].get("message", {}).get("content")
-        for response in responses[1:]:
-            content = response.get("choices", [{}])[0].get("message", {}).get("content")
-            self.assertEqual(
-                content,
-                first_content,
-                "All concurrent responses should be identical"
-            )
-
-    async def test_streaming_cached_response(self):
-        """Cached response served as fake stream, chunks match non-streamed body."""
-        messages = [{"role": "user", "content": "Write a haiku"}]
-
-        # Non-streaming request to prime cache
-        non_streamed = await self._make_request(messages, stream=False)
-        non_streamed_content = non_streamed.get("choices", [{}])[0].get("message", {}).get("content", "")
-
-        # Streaming request should serve from cache
-        health_before_stream = await self._get_health()
-        hits_before_stream = health_before_stream.get("cache_stats", {}).get("hits", 0)
-
-        streamed = await self._make_request(messages, stream=True)
-
-        health_after_stream = await self._get_health()
-        hits_after_stream = health_after_stream.get("cache_stats", {}).get("hits", 0)
-
-        self.assertEqual(
-            hits_after_stream,
-            hits_before_stream + 1,
-            "Streaming request should hit cache"
-        )
-
-        # Reconstruct content from chunks
-        chunks = streamed.get("chunks", [])
-        self.assertGreater(len(chunks), 0, "Stream should have chunks")
-
-        streamed_content = "".join(
-            chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
-            for chunk in chunks
-        )
-
-        self.assertEqual(
-            streamed_content,
-            non_streamed_content,
-            "Streamed content should match non-streamed cached content"
-        )
+        self.assertTrue(content)
 
     async def test_backend_error_propagation(self):
-        """Backend error propagates with correct status and is not cached."""
-        # Use invalid model to trigger 404
+        """Backend errors propagate with their status, every time."""
         messages = [{"role": "user", "content": "test"}]
+        before = (await self._get_health())["backend_calls"]
 
-        health_before = await self._get_health()
-        backend_calls_before = health_before.get("cache_stats", {}).get("backend_calls", 0)
+        for _ in range(2):
+            with self.assertRaises(httpx.HTTPStatusError) as cm:
+                await self._make_request(messages, model="nonexistent-model-12345")
+            self.assertEqual(cm.exception.response.status_code, 404)
 
-        # First request should fail
-        with self.assertRaises(httpx.HTTPStatusError) as cm:
-            await self._make_request(messages, model="nonexistent-model-12345")
-
-        self.assertEqual(cm.exception.response.status_code, 404, "Should propagate 404 status")
-
-        # Second identical request should also fail (not cached)
-        with self.assertRaises(httpx.HTTPStatusError) as cm:
-            await self._make_request(messages, model="nonexistent-model-12345")
-
-        self.assertEqual(cm.exception.response.status_code, 404, "Error should not be cached")
-
-        health_after = await self._get_health()
-        backend_calls_after = health_after.get("cache_stats", {}).get("backend_calls", 0)
-
-        # Both requests should reach backend (errors not cached)
-        self.assertEqual(
-            backend_calls_after,
-            backend_calls_before + 2,
-            "Error responses should not be cached"
-        )
+        after = (await self._get_health())["backend_calls"]
+        self.assertEqual(after, before + 2)

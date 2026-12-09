@@ -18,8 +18,13 @@ Offline, in a temporary data directory, deterministic for a seed:
 4. OWNED COST: a check-style record labelled DEMO (assumed GPU price,
    made-up $/M), read back through ``throttle check``'s history loader.
 5. REPORT: the real report, every number labelled DEMO.
-6. ROUTE: the real approval gate approves the biggest MOVE type and refuses
-   a KEEP ON API type. Nothing is served.
+6. SWITCH: a small synthetic code base has one AI call (one job) per kind of
+   work. ``throttle jobs eval`` runs per job on the calls captured in step 1
+   that fit each job exactly (nothing is captured after step 1). The real
+   ``jobs approve`` gate then tries the jobs behind MOVE kinds, biggest spend
+   first, and switches the first one whose own job eval passed. A job that
+   is INCONCLUSIVE is shown as not switched. It also refuses the job behind a
+   KEEP ON API kind. Nothing is served.
 
 Nothing here is a measurement of any real company or model.
 """
@@ -63,7 +68,7 @@ CHECK_USD_PER_M = 0.31   # DEMO
 TRAFFIC_SCALE = 2500     # each synthetic request stands for this many
 WINDOW_HOURS = 24.5
 DEFAULT_SEED = 7
-DEFAULT_REQUESTS = 600
+DEFAULT_REQUESTS = 900
 
 TYPE_WEIGHTS = {
     "classification": 0.24, "extraction": 0.20, "summarization": 0.12,
@@ -347,6 +352,31 @@ def _chat(rng: random.Random, sid: str, provider: str, tag: str) -> Scenario:
     return Scenario(sid, "chat", provider, "", body, answer, [], tag, cand_text=cand)
 
 
+def _scenario(rng: random.Random, kind: str, sid: str, provider: str, tag: str, *, malformed: bool = False,
+              broken: bool = False) -> Scenario:
+    if kind == "classification":
+        s = _classification(rng, sid, provider, tag)
+    elif kind == "extraction":
+        s = _extraction(rng, sid, provider, tag, broken)
+    elif kind == "summarization":
+        s = _summarization(rng, sid, provider, tag)
+    elif kind == "code":
+        s = _code(rng, sid, provider, tag)
+    elif kind == "agent":
+        s = _agent(rng, sid, provider, tag, malformed)
+    else:
+        s = _chat(rng, sid, provider, tag)
+    s.model = ANTHROPIC_MODEL if provider == records.PROVIDER_ANTHROPIC else OPENAI_MODEL
+    s.body = {"model": s.model, **s.body}
+    prompt_text = json.dumps(s.body)
+    s.in_tokens = _tok(prompt_text.replace('"', " ").replace(",", " "))
+    answer_text = (s.text or "") + "".join(json.dumps(c["input"]) for c in s.calls)
+    s.out_tokens = _tok(answer_text.replace('"', " ")) + 2
+    s.cand_in = round(s.in_tokens * 1.07)
+    s.cand_out = _tok((s.cand_text + "".join(c["arguments"] for c in s.cand_calls)).replace('"', " ")) + 2
+    return s
+
+
 def build_scenarios(seed: int, n: int) -> list[Scenario]:
     """Seeded synthetic traffic with designed candidate outcomes per type."""
 
@@ -375,27 +405,7 @@ def build_scenarios(seed: int, n: int) -> list[Scenario]:
         for i, tag in enumerate(tags):
             sid = f"{prefixes[kind]}-{numbers.pop()}"
             provider = records.PROVIDER_ANTHROPIC if rng.random() < ANTHROPIC_SHARE[kind] else records.PROVIDER_OPENAI
-            if kind == "classification":
-                s = _classification(rng, sid, provider, tag)
-            elif kind == "extraction":
-                s = _extraction(rng, sid, provider, tag, i in broken)
-            elif kind == "summarization":
-                s = _summarization(rng, sid, provider, tag)
-            elif kind == "code":
-                s = _code(rng, sid, provider, tag)
-            elif kind == "agent":
-                s = _agent(rng, sid, provider, tag, i in malformed)
-            else:
-                s = _chat(rng, sid, provider, tag)
-            s.model = ANTHROPIC_MODEL if provider == records.PROVIDER_ANTHROPIC else OPENAI_MODEL
-            s.body = {"model": s.model, **s.body}
-            prompt_text = json.dumps(s.body)
-            s.in_tokens = _tok(prompt_text.replace('"', " ").replace(",", " "))
-            answer_text = (s.text or "") + "".join(json.dumps(c["input"]) for c in s.calls)
-            s.out_tokens = _tok(answer_text.replace('"', " ")) + 2
-            s.cand_in = round(s.in_tokens * 1.07)
-            s.cand_out = _tok((s.cand_text + "".join(c["arguments"] for c in s.cand_calls)).replace('"', " ")) + 2
-            out.append(s)
+            out.append(_scenario(rng, kind, sid, provider, tag, malformed=i in malformed, broken=i in broken))
     rng.shuffle(out)
     start = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=WINDOW_HOURS + 1)
     offsets = sorted(rng.uniform(0, WINDOW_HOURS * 3600) for _ in out)
@@ -619,26 +629,83 @@ class DemoResult:
     judge_unmatched: int
     captured: int
     route_lines: list[str] = field(default_factory=list)
+    report_exchange_ids: list[str] = field(default_factory=list)   # the captured calls the report was built on
 
 
-def demo_routes(root: Path, report: Mapping[str, Any]) -> list[str]:
-    """Approve the biggest MOVE type with the real route gate, and show the
-    gate refusing a KEEP ON API type. Nothing is served in the demo."""
+# One AI call per kind of work in a made-up code base: (file, function, the
+# call's options). The system prompts are the ones the synthetic traffic sends.
+DEMO_JOBS = {
+    "classification": ("lumen/tickets.py", "triage_ticket", ""),
+    "extraction": ("lumen/invoices.py", "read_invoice", ", response_format={'type': 'json_schema'}"),
+    "summarization": ("lumen/calls.py", "summarize_call", ""),
+    "code": ("lumen/devtools.py", "write_function", ""),
+    "agent": ("lumen/store_agent.py", "agent_turn", ", tools=TOOLS"),
+    "chat": ("lumen/assistant.py", "answer_question", ""),
+}
 
-    from . import route as route_mod
+
+def demo_code(scenarios: list[Scenario]) -> dict[str, str]:
+    """Synthetic source files, one OpenAI call per kind of work, using the
+    system prompt each kind's synthetic requests carry."""
+    systems: dict[str, str] = {}
+    for s in scenarios:
+        if s.provider == records.PROVIDER_OPENAI and s.kind not in systems:
+            systems[s.kind] = next(m["content"] for m in s.body["messages"] if m["role"] == "system")
+    files = {}
+    for kind, (path, func, extra) in DEMO_JOBS.items():
+        if kind not in systems:
+            continue
+        files[path] = (
+            f"def {func}(text):\n"
+            f"    return client.chat.completions.create(model={OPENAI_MODEL!r}, messages=[\n"
+            f"        {{'role': 'system', 'content': {systems[kind]!r}}},\n"
+            f"        {{'role': 'user', 'content': f'{{text}}'}}]{extra})\n"
+        )
+    return files
+
+
+def demo_jobs(root: Path, scenarios: list[Scenario], report: Mapping[str, Any], judge: "FakeJudge", seed: int,
+              requests: int) -> list[str]:
+    """Track the synthetic code's jobs, eval them per job with the fake judge,
+    then try the real ``jobs approve`` gate on the jobs behind MOVE kinds,
+    biggest spend first, until one is switched, and show the gate refusing a
+    KEEP ON API job.
+    Nothing is served in the demo. Captures nothing: the job eval reads only
+    the calls captured before the eval and the report. A job whose eval is
+    not BETTER or NO MATERIAL DIFFERENCE is refused, never switched."""
+
+    from . import jobs as jobs_mod
+    from . import scan as scan_mod
 
     rows = sorted(report["workloads"], key=lambda w: -(w["api_usd_per_month"] or 0))
-    lines = []
-    move = next((w for w in rows if w["recommendation"] == report_mod.MOVE), None)
-    if move:
-        approved, check = route_mod.approve(root, move["type"], CANDIDATE_LABEL, CANDIDATE_URL, CANDIDATE_MODEL)
-        if approved:
-            lines.append(f"DEMO route approved: {route_mod._route_line(approved)} ({check.reason})")
+    moves = [w for w in rows if w["recommendation"] == report_mod.MOVE]
     keep = next((w for w in rows if w["recommendation"] == report_mod.KEEP), None)
+    lines = []
+    sites = scan_mod.scan_files(demo_code(scenarios))
+    jobs_mod.sync(root, sites)
+    config = judge_mod.JudgeConfig(provider=records.PROVIDER_OPENAI, model="demo-judge", url=JUDGE_URL)
+    jobs_mod.run_job_eval(root, CANDIDATE_LABEL, sites, judge_config=config,
+                          budget=judge_mod.JudgeBudget(max_calls=4 * requests + 10),
+                          transport=httpx.MockTransport(judge.handler), judge_concurrency=8,
+                          run_id=f"demo-jobeval-seed{seed}")
+    job_of = {kind: f"{path}::{func}" for kind, (path, func, _) in DEMO_JOBS.items()}
+    for move in moves:
+        job = job_of[move["type"]]
+        entry, reason = jobs_mod.approve_job(root, job, CANDIDATE_LABEL, CANDIDATE_URL, CANDIDATE_MODEL)
+        if entry is not None:
+            lines.append(f"DEMO job switched: {job} -> {CANDIDATE_LABEL} ({CANDIDATE_MODEL} at {CANDIDATE_URL}) "
+                         f"({reason})")
+            break
+        # A job sees only its own call site's share of a kind, so it can lack proof the kind has.
+        lines.append(f"DEMO job not switched: {job} ({move['type']}): {reason}")
+    else:
+        if moves:
+            lines.append("DEMO: no job passed its own job eval, so nothing is switched.")
     if keep:
-        refused, check = route_mod.approve(root, keep["type"], CANDIDATE_LABEL, CANDIDATE_URL, CANDIDATE_MODEL)
-        if refused is None:
-            lines.append(f"DEMO route refused for {keep['type']}: {check.reason}")
+        job = job_of[keep["type"]]
+        entry, reason = jobs_mod.approve_job(root, job, CANDIDATE_LABEL, CANDIDATE_URL, CANDIDATE_MODEL)
+        if entry is None:
+            lines.append(f"DEMO job refused: {job} ({keep['type']}): {reason}")
     return lines
 
 
@@ -673,16 +740,18 @@ def run_demo(out: Path, *, seed: int = DEFAULT_SEED, requests: int = DEFAULT_REQ
         eval_doc = report_mod.load_eval(root, CANDIDATE_LABEL)
         models = [m for m in ((eval_doc or {}).get("candidate_model"), CANDIDATE_LABEL) if m]
         record = report_mod.load_check(check_dir, models)
+        reported = list(records.iter_exchanges(root))
         report = report_mod.build_report(
-            list(records.iter_exchanges(root)), pricing_mod.load_prices(), candidate=CANDIDATE_LABEL,
+            reported, pricing_mod.load_prices(), candidate=CANDIDATE_LABEL,
             eval_doc=eval_doc, check_record=record, gpu_hourly_rate=GPU_HOURLY_RATE, gpus=GPUS,
             traffic_scale=TRAFFIC_SCALE, demo=True,
         )
         report["demo_seed"] = seed
         report["demo_requests"] = requests
         json_path, html_path = report_mod.write_outputs(report, out)
+        route_lines = demo_jobs(root, scenarios, report, judge, seed, requests)
         return DemoResult(report, json_path, html_path, site_json(report), time.perf_counter() - started,
-                          judge.unmatched, captured, demo_routes(root, report))
+                          judge.unmatched, captured, route_lines, sorted(e.id for e in reported))
     finally:
         if previous is None:
             os.environ.pop("THROTTLE_OWN_DIR", None)
