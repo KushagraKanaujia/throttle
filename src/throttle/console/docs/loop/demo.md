@@ -13,7 +13,8 @@ It runs every stage for real on synthetic data:
 3. **Eval.** The real evaluator and statistics, with a fake judge.
 4. **Owned cost.** A check record labelled DEMO.
 5. **Report.** The real report.
+6. **Switch.** A made-up code base has one AI call (one job) per kind of work. The real `jobs eval` judges each job on the captured calls that fit it, then the real `jobs approve` gate switches the first job behind a MOVE kind whose own eval passed. It refuses the job behind a KEEP ON API kind. A job only sees its own call's share of a kind, so its eval can be INCONCLUSIVE even when the kind is MOVE; then the demo says so and does not switch it. Nothing is captured after the eval.
 
-It needs no API key, no GPU and no network. It writes `report.json` and `report.html` to `./throttle-demo/` (or `--out DIR`). `--seed` changes the data; `--requests` sets how many requests are captured.
+It needs no API key, no GPU and no network. It writes `report.json` and `report.html` to `./throttle-demo/` (or `--out DIR`). `--seed` changes the data; `--requests` sets how many requests are captured (default 900).
 
 > **Note:** Every number in the demo is labelled DEMO. None of it is a measurement of a real company or a real model. Run the same loop on your own traffic for real numbers: start with [Capture](capture.md).

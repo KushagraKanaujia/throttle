@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import time
+from pathlib import Path
 from collections import Counter
 
 import pytest
@@ -20,7 +21,7 @@ from throttle.own import workloads as wl
 def run(tmp_path_factory):
     base = tmp_path_factory.mktemp("demo")
     started = time.perf_counter()
-    result = demo.run_demo(base / "out", seed=7, requests=600, work_dir=base / "work")
+    result = demo.run_demo(base / "out", seed=7, work_dir=base / "work")
     return result, time.perf_counter() - started, base
 
 
@@ -35,7 +36,7 @@ def _numbers(report: dict) -> dict:
 def test_demo_runs_end_to_end_quickly(run):
     result, seconds, _ = run
     assert seconds < 60
-    assert result.captured == 600
+    assert result.captured == demo.DEFAULT_REQUESTS == 900
     assert result.judge_unmatched == 0
     assert result.html_path.exists() and result.json_path.exists()
 
@@ -65,11 +66,16 @@ def test_demo_produces_the_designed_mix(run):
     totals = result.report["totals"]
     assert totals["conservative_savings_usd"] > 0
     assert 0 < totals["movable_share"] < 1
-    switch = [line for line in result.route_lines if line.startswith("DEMO job")]
-    assert switch[0].startswith("DEMO job switched: lumen/invoices.py::read_invoice")
-    assert switch[1].startswith("DEMO job refused: lumen/store_agent.py::agent_turn")
-    assert "WORSE" in switch[1]
-    assert any("report above does not include them" in line for line in result.route_lines)
+    # MOVE kinds are tried biggest spend first. A job sees only its own call
+    # site's share of a kind, so its own eval can be INCONCLUSIVE: then it is
+    # not switched, and the next one is tried.
+    lines = result.route_lines
+    assert lines[0].startswith("DEMO job not switched: lumen/invoices.py::read_invoice (extraction)")
+    assert "INCONCLUSIVE" in lines[0]
+    assert lines[1].startswith("DEMO job not switched: lumen/assistant.py::answer_question (chat)")
+    assert lines[2].startswith("DEMO job switched: lumen/tickets.py::triage_ticket")
+    assert lines[3].startswith("DEMO job refused: lumen/store_agent.py::agent_turn") and "WORSE" in lines[3]
+    assert len(lines) == 4
 
 
 def test_demo_switches_a_job_not_a_kind_of_work(run):
@@ -80,20 +86,70 @@ def test_demo_switches_a_job_not_a_kind_of_work(run):
     assert not (work / "routes.json").exists()
     registry = jobs.load_registry(work)
     moved = {job for job, entry in registry.items() if entry.status == jobs.MOVED}
-    assert moved == {"lumen/invoices.py::read_invoice"}
-    route = registry["lumen/invoices.py::read_invoice"].route
+    assert moved == {"lumen/tickets.py::triage_ticket"}
+    route = registry["lumen/tickets.py::triage_ticket"].route
     assert route["model"] == demo.CANDIDATE_MODEL and route["eval_verdict"] in ("BETTER", "NO MATERIAL DIFFERENCE")
     assert "canary_rate" not in route
     assert registry["lumen/store_agent.py::agent_turn"].status == jobs.TESTING
     [doc] = jobs.iter_job_evals(work, demo.CANDIDATE_LABEL)
-    assert doc["jobs"]["lumen/invoices.py::read_invoice"]["workload_type"] == "extraction"
+    assert doc["jobs"]["lumen/tickets.py::triage_ticket"]["workload_type"] == "classification"
+    assert doc["jobs"]["lumen/invoices.py::read_invoice"]["verdict"] == "INCONCLUSIVE"
+    assert registry["lumen/invoices.py::read_invoice"].status == jobs.TESTING
+
+
+def test_every_switched_job_was_judged_on_the_calls_in_the_report(run):
+    result, _, base = run
+    from throttle.own import jobs
+
+    work = base / "work"
+    reported = set(result.report_exchange_ids)
+    # nothing was captured after the report was built
+    assert {e.id for e in r.iter_exchanges(work)} == reported
+    assert len(reported) == result.captured == sum(w["requests_captured"] for w in result.report["workloads"])
+    registry = jobs.load_registry(work)
+    [doc] = jobs.iter_job_evals(work, demo.CANDIDATE_LABEL)
+    switched = [job for job, entry in registry.items() if entry.status == jobs.MOVED]
+    assert switched
+    for job in switched:
+        assert registry[job].route["approved_eval_run_id"] == doc["run_id"]
+        summary = doc["jobs"][job]
+        evalset = json.loads(Path(summary["evalset_path"]).read_text())
+        ids = set(evalset["exchange_ids"])
+        assert ids and ids <= reported and len(ids) == summary["n"]
+
+
+def test_no_synthetic_capture_after_eval_or_report(tmp_path, monkeypatch):
+    from throttle.own import evaluate as ev
+    from throttle.own import jobs
+
+    events = []
+
+    def spy(name, fn, is_async=False):
+        if is_async:
+            async def wrapped(*a, **k):
+                events.append(name)
+                return await fn(*a, **k)
+        else:
+            def wrapped(*a, **k):
+                events.append(name)
+                return fn(*a, **k)
+        return wrapped
+
+    monkeypatch.setattr(demo, "capture", spy("capture", demo.capture, is_async=True))
+    monkeypatch.setattr(ev, "run_eval", spy("eval", ev.run_eval))
+    monkeypatch.setattr(jobs, "run_job_eval", spy("job_eval", jobs.run_job_eval))
+    monkeypatch.setattr(rep, "build_report", spy("report", rep.build_report))
+    demo.run_demo(tmp_path / "out", seed=7, requests=300, work_dir=tmp_path / "work")
+    assert {"capture", "eval", "job_eval", "report"} <= set(events)
+    first_judged = min(events.index(name) for name in ("eval", "job_eval", "report"))
+    assert all(i < first_judged for i, name in enumerate(events) if name == "capture"), events
 
 
 def test_demo_is_deterministic_for_a_seed(run, tmp_path):
     result, _, _ = run
-    again = demo.run_demo(tmp_path / "out", seed=7, requests=600)
+    again = demo.run_demo(tmp_path / "out", seed=7)
     assert _numbers(again.report) == _numbers(result.report)
-    other = demo.run_demo(tmp_path / "out2", seed=8, requests=600)
+    other = demo.run_demo(tmp_path / "out2", seed=8)
     assert _numbers(other.report) != _numbers(result.report)
 
 
