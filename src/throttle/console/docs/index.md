@@ -27,7 +27,7 @@ capture ──► workloads ──► shadow ──► eval ──► report ─
 - **See it.** Capture your API traffic locally and see what kinds of work it is and what each kind costs at list price.
 - **Prove it.** Your own model answers the same requests in the shadow. A judge, run both ways round, plus automatic checks, gives a verdict per kind of work with 95% confidence intervals.
 - **Price it.** `throttle check` measures what your model costs per million tokens on your GPUs. The report says MOVE, KEEP ON API, NEEDS FINETUNE or NEEDS MORE DATA per kind of work.
-- **Move it.** Approved kinds of work are served from your model. Anything doubtful falls back to the API.
+- **Move it.** Switch one approved job at a time to your model. Anything doubtful falls back to the API.
 - **Keep it current.** Rerun the same eval sets on every new open model.
 
 > **Note:** Everything runs on your infra: a proxy you run, your CI and the CLI. Nothing is sent anywhere except the API call your app already makes and the endpoints you configure (your candidate model and your judge). Throttle the company receives nothing. No telemetry.

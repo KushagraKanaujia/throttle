@@ -65,8 +65,11 @@ def test_demo_produces_the_designed_mix(run):
     totals = result.report["totals"]
     assert totals["conservative_savings_usd"] > 0
     assert 0 < totals["movable_share"] < 1
-    assert result.route_lines[0].startswith("DEMO job switched: lumen/invoices.py::read_invoice")
-    assert result.route_lines[1].startswith("DEMO job refused: lumen/store_agent.py::agent_turn")
+    switch = [line for line in result.route_lines if line.startswith("DEMO job")]
+    assert switch[0].startswith("DEMO job switched: lumen/invoices.py::read_invoice")
+    assert switch[1].startswith("DEMO job refused: lumen/store_agent.py::agent_turn")
+    assert "WORSE" in switch[1]
+    assert any("report above does not include them" in line for line in result.route_lines)
 
 
 def test_demo_switches_a_job_not_a_kind_of_work(run):

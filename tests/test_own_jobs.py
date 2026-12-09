@@ -12,6 +12,7 @@ from throttle.own import evaluate as ev
 from throttle.own import jobs
 from throttle.own import judge as judge_mod
 from throttle.own import records as r
+from throttle.own import route as rt
 
 from own_job_helpers import SUMMARY, TRIAGE, exchange, judge_prefers, py_call, shadow, sites_for, write_job_eval
 
@@ -121,8 +122,8 @@ def test_approve_job_needs_a_passing_eval_of_the_current_prompt(tmp_path):
     entry, reason = jobs.approve_job(tmp_path, job, "qwen", "http://gpu/v1", "qwen-7b")
     assert entry.status == jobs.MOVED and entry.route["approved_eval_run_id"] == run
     assert entry.route["prompt_fingerprint"] == fp
-    # job evals live apart from type-level eval docs
-    assert not (tmp_path / "evals").exists()
+    # type-level eval docs are untouched: route.latest_eval does not see job evals
+    assert rt.latest_eval(tmp_path, "qwen") is None
     # pinned jobs cannot be moved, undo returns to testing
     jobs.set_status(tmp_path, job, jobs.PINNED, "pinned")
     entry, reason = jobs.approve_job(tmp_path, job, "qwen", "http://gpu/v1", "qwen-7b")

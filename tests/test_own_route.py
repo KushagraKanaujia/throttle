@@ -142,7 +142,7 @@ def test_route_keeps_only_the_savings_statement(capsys):
         build_parser().parse_args(["route", "--help"])
     out = capsys.readouterr().out
     assert "savings" in out
-    for gone in ("approve", "revoke", "list", "canary", "workload type"):
+    for gone in ("route approve", "{approve", "revoke", "list", "canary", "workload type"):
         assert gone not in out, gone
     args = build_parser().parse_args(["route", "savings", "--gpu-hourly-rate", "1", "--gpus", "1"])
     assert args.route_action == "savings"
@@ -152,7 +152,7 @@ def test_route_keeps_only_the_savings_statement(capsys):
 
 
 def test_type_route_api_is_gone():
-    for name in ("approve", "revoke", "check_approval", "latest_eval", "load_routes", "save_routes",
+    for name in ("approve", "revoke", "check_approval", "load_routes", "save_routes",
                  "routes_path", "MODE_CANARY", "APPROVE_DESCRIPTION"):
         assert not hasattr(rt, name), name
     router = rt.Router(".")
@@ -161,6 +161,10 @@ def test_type_route_api_is_gone():
     with pytest.raises(TypeError):
         rt.Router(".", seed=1)
     assert "canary_rate" not in rt.Route.__dataclass_fields__
+    # Kept for paid add-ons that import them from throttle.own.route.
+    for name in ("avoided_cost", "cache_shares", "ledger_path", "ledger_entry", "savings_statement",
+                 "render_statement", "latest_eval", "month_hours", "parse_month"):
+        assert callable(getattr(rt, name)), name
 
 
 async def test_traffic_that_is_not_a_switched_job_always_goes_to_the_api(tmp_path):
@@ -182,9 +186,8 @@ async def test_a_job_approved_with_the_old_canary_is_not_served_until_approved_a
     registry = jobs.load_registry(tmp_path)
     registry[JOB].route.update({"mode": "canary", "canary_rate": 0.5})
     jobs.save_registry(tmp_path, registry)
-    router = rt.Router(tmp_path)
-    assert any("canary" in line and "jobs approve" in line for line in router.describe())
-    app, upstream, owned = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()), router=router)
+    assert any("canary" in line and "jobs approve" in line for line in rt.Router(tmp_path).describe())
+    app, upstream, owned = make_app(tmp_path, lambda req: httpx.Response(200, json=owned_answer()))
     for _ in range(5):
         await post(app, "/v1/chat/completions", chat_request())
     assert owned.seen == [] and len(upstream.seen) == 5
