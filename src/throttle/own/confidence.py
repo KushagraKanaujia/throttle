@@ -55,6 +55,7 @@ Exit codes of ``throttle confidence``: 0 at least one switch is recommended,
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import sys
 from dataclasses import dataclass, field
@@ -148,8 +149,10 @@ def contract_result(pairs: Sequence[ev.Pair], *, threshold: float) -> dict[str, 
     every answer on both sides is checked against it. None when the module is
     missing or no item could be checked."""
 
+    # import_module, not ``from . import contract``: it honours sys.modules,
+    # so the check sees exactly what is installed (and tests can swap it).
     try:
-        from . import contract as contract_mod  # type: ignore[attr-defined]
+        contract_mod = importlib.import_module("throttle.own.contract")
     except ImportError:
         return None
     if not pairs:
