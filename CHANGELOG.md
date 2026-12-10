@@ -4,6 +4,27 @@ All notable changes to Throttle will be documented in this file.
 
 ## [Unreleased]
 
+## [0.9.0] - unreleased
+
+Open core: the paid add-ons move to the private `throttle-enterprise` package. See RELEASE_NOTES.md.
+
+### Added
+- `throttle contract` and `pr-check --contract-gate [--strict]`: output contract check and CI gate (fails on breaking changes by default; `--strict` fails on any change); throttle-pr action inputs `contract-gate`, `contract-strict` (#103).
+- `throttle confidence`, `eval --confidence`, `report --quality-threshold`: confidence score per switch with a 95% bootstrap interval (#102).
+- `throttle toolcheck` and `shadow --toolcheck`: tool call health check for OpenAI, Anthropic, vLLM, SGLang, Ollama and LMDeploy (#104).
+- `throttle drift save|run|check-models`: drift watch with a sourced deprecation list (107 rows) and an example cron workflow (#105).
+- `throttle.dedup`: in-flight request dedup in the proxy, on by default, `--no-dedup` to turn off (#108).
+- Release workflow: CycloneDX SBOM and Sigstore build provenance; every action pinned by SHA (#109).
+- `throttle.commands` entry point group for add-on commands; `throttle.own.stacks` (#100).
+
+### Changed
+- `contract` and `toolcheck` save results by default under `results/<command>/` (`--out`, `--no-save`).
+- `throttle demo` captures 900 requests up front and adds no calls after the report.
+
+### Removed
+- Semantic cache: `cache.py`, proxy cache tiers, and the `--enable-cache*` / `--cache-*` flags on `proxy`, `plan`, `smoke`, `benchmark`, `golden` (#106).
+- Per-request routing: `route approve`, `route list`, `route revoke --type`, `routes.json`, canary sampling, `jobs approve --canary`, and the legacy proxy's per-model backend routing. `jobs approve`, fallback and `route savings` stay (#107).
+
 ## [0.8.1] - 2026-11-24
 
 ### Changed
