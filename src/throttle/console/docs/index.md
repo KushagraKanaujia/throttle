@@ -4,7 +4,7 @@
 
 ![](../illustrations/quickstart.svg)
 
-Throttle cuts your AI bill. It is an open-source CLI (MIT) that sits in front of your OpenAI or Anthropic traffic. It tests each AI job against cheaper models, closed or open, on your own traffic. It moves a job only after it passes and you approve, with automatic fallback to the API. And it retests when a prompt or a model changes.
+Throttle cuts your AI bill. It is an source-available CLI (FSL-1.1-ALv2, Apache 2.0 after two years) that sits in front of your OpenAI or Anthropic traffic. It tests each AI job against cheaper models, closed or open, on your own traffic. It moves a job only after it passes and you approve, with automatic fallback to the API. And it retests when a prompt or a model changes.
 
 `throttle route savings` gives you a realized-savings statement you can audit (good for showing your boss).
 

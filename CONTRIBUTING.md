@@ -220,4 +220,7 @@ throttle/
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+By contributing, you agree that your contributions will be licensed under the
+Functional Source License, Version 1.1, ALv2 Future License (FSL-1.1-ALv2), the
+license of this repository, including its conversion to Apache 2.0 two years
+after each release.

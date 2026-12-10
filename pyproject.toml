@@ -8,7 +8,7 @@ version = "0.9.0"
 description = "Own your intelligence: prove which share of your OpenAI/Anthropic traffic an open-weight model you run can handle without losing quality, move it with fallback, and measure the savings"
 keywords = ["llm", "openai", "anthropic", "open-weight", "self-hosted", "inference-cost", "llm-evaluation", "llm-judge", "vllm", "sglang", "ollama", "model-routing"]
 readme = "README.md"
-license = "MIT"
+license = "FSL-1.1-ALv2"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
