@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "throttle-pro"
 version = "0.9.0"
-description = "Own your intelligence: prove which share of your OpenAI/Anthropic traffic an open-weight model you run can handle without losing quality, move it with fallback, and measure the savings"
-keywords = ["llm", "openai", "anthropic", "open-weight", "self-hosted", "inference-cost", "llm-evaluation", "llm-judge", "vllm", "sglang", "ollama", "model-routing"]
+description = "Switch AI models without breaking your agent. Replay the same requests on a new model and see every wrong tool call before you ship."
+keywords = ["llm", "openai", "anthropic", "regression-testing", "ai-agents", "tool-calling", "model-migration", "ci", "llm-evaluation", "llm-judge", "vllm", "sglang", "ollama", "model-routing"]
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -20,7 +20,7 @@ dependencies = [
 [project.urls]
 Homepage = "https://www.throttle-pro.com"
 Source = "https://github.com/KushagraKanaujia/throttle"
-Documentation = "https://github.com/KushagraKanaujia/throttle/blob/main/docs/METHODOLOGY.md"
+Documentation = "https://github.com/KushagraKanaujia/throttle/blob/main/README.md"
 Changelog = "https://github.com/KushagraKanaujia/throttle/blob/main/CHANGELOG.md"
 Issues = "https://github.com/KushagraKanaujia/throttle/issues"
 

@@ -174,7 +174,7 @@ def test_narrow_terminal_gets_panels_without_a_frame(monkeypatch) -> None:
     assert box.splitlines()[0] == "Verdict"
     screen = welcome_screen()
     assert not any(ch in screen for ch in "┌┐└┘")
-    assert "1. Find the AI calls" in screen and "2. See the whole loop" in screen
+    assert "1. See a new model" in screen and "2. Check your own agent" in screen
     # 60 columns and up keep the frame.
     monkeypatch.setenv("COLUMNS", "60")
     assert Style(colour=False, unicode=True).panel(["x"]).startswith("┌")
@@ -421,7 +421,7 @@ def test_retired_billing_language_is_caught(text: str) -> None:
 # README trust sections
 # --------------------------------------------------------------------------
 
-PINNED_SHA = "c817ceae8e0e70d8a1ea389df837f51f91a991d4"  # v0.7.0
+PINNED_SHA = "36b780e48b001c2309c09aba306b788a96abfce4"  # v0.9.0
 
 
 def readme_section(title: str) -> str:
@@ -433,32 +433,33 @@ def readme_section(title: str) -> str:
 
 def test_readme_install_and_action_are_pinned() -> None:
     text = (REPO / "README.md").read_text(encoding="utf-8")
-    assert 'pip install "throttle-pro==0.8.0"' in text
+    assert 'pip install "throttle-pro==0.9.0"' in text
     assert "PyPI is behind" not in text
-    assert f"uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@{PINNED_SHA} # v0.7.0" in text
+    assert f"uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@{PINNED_SHA} # v0.9.0" in text
     assert "Pin the action by its full commit SHA" in text
     assert "throttle-pr@main" not in text
     assert not re.search(r"pip install git\+https://github\.com/KushagraKanaujia/throttle\s*$", text, re.M)
     for doc in ("getting-started/installation.md", "getting-started/quickstart.md"):
         body = (REPO / "src/throttle/console/docs" / doc).read_text(encoding="utf-8")
-        assert 'throttle-pro==0.8.0' in body, doc
+        assert 'throttle-pro==0.9.0' in body, doc
         assert "behind until" not in body, doc
         assert "own/mvp" not in body and "pipx upgrade" not in body, doc
 
 
 def test_readme_has_the_honest_setup_line() -> None:
     flat_text = " ".join((REPO / "README.md").read_text(encoding="utf-8").split())
-    assert ("Setup: one base-URL change to a proxy you run, a model server or cheaper API model to test "
-            "against, and a judge key you choose. The GitHub Action comments on PRs.") in flat_text
+    for claim in ("published package", "0.9.0", "proxy you run", "candidate endpoint", "optional judge"):
+        assert claim in flat_text
 
 
 def test_readme_security_model_and_data_flow() -> None:
-    section = " ".join(readme_section("Security model and data flow").split())
+    assert "docs/workflow.md#security-model-and-data-flow" in readme_section("Security model and data flow")
+    section = " ".join((REPO / "docs/workflow.md").read_text().split())
     for needed in ("A proxy you run", "127.0.0.1", "Your CI", "The CLI", "Judge calls", "provider and key you choose",
                    "Candidate API models", "Throttle the company receives nothing", "No telemetry",
                    "environment variables you name", "never printed or written to disk", "`mask` (default)",
                    "`hash`", "`metadata`", "`off`", "trusted publishing", "pinned", "sees your API keys",
-                   "[SECURITY.md](SECURITY.md)"):
+                   "[SECURITY.md](../SECURITY.md)"):
         assert needed in section, needed
     security = " ".join((REPO / "SECURITY.md").read_text(encoding="utf-8").split())
     for needed in ("Security model and data flow", "Throttle the company receives nothing",
@@ -467,20 +468,16 @@ def test_readme_security_model_and_data_flow() -> None:
         assert needed in security, needed
 
 
-def test_readme_how_throttle_is_different_uses_only_real_numbers() -> None:
-    section = readme_section("How Throttle is different")
-    flat_text = " ".join(section.split())
-    for needed in ("tracked in pull requests", "never moved silently", "inside the noise", '"looked 47% cheaper"',
-                   '"!!!!"', "$1.67 to $1.13 per 1M tokens (32% cheaper)", "not against an API",
-                   "Fallback per request", "Nothing hosted, nothing to shut down", "Flat fee",
-                   "No cut of each request",
-                   "default path tests existing models and does not train on provider outputs"):
-        assert needed in flat_text, needed
-    # Only the real receipts: on-the-fly FP8 looked 47% cheaper (32B said "!!!!"),
-    # and pre-quantized FP8 Qwen2.5-72B on an MI300X went $1.67 -> $1.13 (32% cheaper).
-    allowed = {"47%", "32B", "Qwen2.5-72B", "MI300X", "$1.67", "$1.13", "1M", "32%", "FP8", "BF16"}
-    numbers = set(re.findall(r"[\w$.-]*\d[\w%.-]*", section))
-    assert numbers <= allowed, numbers - allowed
+def test_readme_demo_is_reproducible(capsys) -> None:
+    from throttle.cli import main
+    assert main(["impact", "--demo"]) == 0
+    sample = capsys.readouterr().out.strip()
+    assert sample and sample in readme_section("Try it")
+    assert "made-up requests" in sample and "BLOCK" in sample
+    assert "passing category average cannot authorize a job" in readme_section("What each command answers")
+    receipts = (REPO / "docs/workflow.md").read_text().split("## Receipts")[1].split("## Limits")[0]
+    for fact in ("47%", "32B", "MI300X", "$1.67", "$1.13", "32%", "FP8", "BF16", "synthetic"):
+        assert fact in receipts
 
 
 def test_readme_and_docs_have_no_em_dashes() -> None:
@@ -493,5 +490,5 @@ def test_readme_and_docs_have_no_em_dashes() -> None:
 
 def test_issue_template_links_the_current_pitch() -> None:
     text = (REPO / ".github/ISSUE_TEMPLATE/config.yml").read_text(encoding="utf-8")
-    assert "url: https://throttle-pro.com" in text and "Stop renting your AI" in text
+    assert "url: https://throttle-pro.com" in text and "Testing a model change" in text
     assert "Pilot" not in text and "own GPUs" not in text

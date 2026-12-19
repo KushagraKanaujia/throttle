@@ -60,10 +60,20 @@ def test_lede_skips_zero_not_ready_when_every_job_stays(page):
         w["recommendation"] = rep.KEEP
     report["totals"]["movable_api_usd"] = 0
     words = text_of(html.unescape(rp._hero(report)))
-    assert "0 jobs need" not in words
-    assert "need a fine-tune or more data first" not in words
+    assert "0 categories need" not in words
+    assert "need better quality or more data first" not in words
     n = len(report["workloads"])
-    assert f"{n} jobs stay on the API." in words
+    assert f"{n} categories stay on the API." in words
+
+
+def test_demo_review_is_optional_and_escapes_text(page):
+    result, _ = page
+    report = result.report.copy()
+    report["demo_reviews"] = [{**result.report["demo_reviews"][0], "job": "demo.py::<script>"}]
+    assert "&lt;script&gt;" in rp._demo_review(report)
+    assert rp._demo_review({**report, "demo": False}) == ""
+    del report["demo_reviews"]
+    assert rp._demo_review(report) == ""
 
 
 def test_owned_column_says_high_end(page):

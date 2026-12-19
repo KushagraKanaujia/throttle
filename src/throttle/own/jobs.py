@@ -76,6 +76,7 @@ from . import evaluate as ev
 from . import judge as judge_mod
 from . import records
 from . import scan as scan_mod
+from .shadow import endpoint_sha256
 
 SCHEMA = "throttle.own.jobs/1"
 EVAL_SCHEMA = "throttle.own.job-eval/1"
@@ -455,10 +456,33 @@ def latest_job_result(root: Path, job: str, candidate: str | None = None,
     return None
 
 
+def _approval_threshold_error(doc: Mapping[str, Any], result: Mapping[str, Any]) -> str | None:
+    """A research run may change the thresholds, but cannot lower the bar for routing."""
+    margin, min_n, judged = doc.get("margin"), doc.get("min_n"), result.get("judged")
+    if (type(min_n) is not int or min_n < ev.DEFAULT_MIN_N or type(judged) is not int
+            or judged < min_n):
+        return f"approval requires --min-n of at least {ev.DEFAULT_MIN_N} and that many judged items"
+    if type(margin) not in (float, int) or not 0 <= margin <= ev.DEFAULT_MARGIN:
+        return f"approval requires a recorded --margin between 0 and {ev.DEFAULT_MARGIN}"
+    # A smaller margin makes equivalence stricter but BETTER easier. Check
+    # that a win still clears the standard threshold before allowing a move.
+    if result["verdict"] == ev.BETTER and margin < ev.DEFAULT_MARGIN:
+        win_ci, loss_ci = result.get("win_rate_ci"), result.get("loss_rate_ci")
+        win = win_ci.get("low") if isinstance(win_ci, Mapping) else None
+        loss = loss_ci.get("high") if isinstance(loss_ci, Mapping) else None
+        if (type(win) not in (float, int) or type(loss) not in (float, int)
+                or not 0 <= loss <= win <= 1 or win - loss <= ev.DEFAULT_MARGIN):
+            return f"the win does not clear the default approval margin of {ev.DEFAULT_MARGIN}"
+    return None
+
+
 def approve_job(root: Path, job: str, label: str, url: str, model: str, *, api_key_env: str | None = None
                 ) -> tuple[JobEntry | None, str]:
-    """Move a job to your model. Refused unless the newest job eval for
-    ``label`` on the job's current prompt said BETTER or NO MATERIAL DIFFERENCE."""
+    """Require a passing job eval for this call version and candidate.
+
+    New runs check the recorded model and address per job. Old shadow
+    records carry no address, so warn explicitly when it cannot be matched.
+    """
     registry = load_registry(root)
     entry = registry.get(job)
     if entry is None:
@@ -485,19 +509,37 @@ def approve_job(root: Path, job: str, label: str, url: str, model: str, *, api_k
     verdict = result.get("verdict")
     if verdict not in PASSING:
         return None, f"eval run {doc.get('run_id')} gave {job} the verdict {verdict}; moving needs {ev.BETTER} or {ev.NO_DIFF}"
-    if doc.get("candidate_model") and doc["candidate_model"] != model:
-        return None, f"eval run {doc.get('run_id')} tested model {doc['candidate_model']}, not {model}"
+    threshold_error = _approval_threshold_error(doc, result)
+    if threshold_error:
+        return None, f"{threshold_error}. Re-run throttle jobs eval with the default thresholds"
+    models = result.get("candidate_models", [doc.get("candidate_model")])
+    if not isinstance(models, list) or len(models) != 1 or not models[0]:
+        return None, "approval requires one tested model per job. Shadow again with a fresh candidate label"
+    if models[0] != model:
+        return None, f"eval run {doc.get('run_id')} tested model {models[0]}, not {model}"
+    try:
+        target = endpoint_sha256(url)
+    except ValueError as exc:
+        return None, str(exc)
+    endpoints = result.get("candidate_endpoints", [None])
+    if not isinstance(endpoints, list) or len(endpoints) != 1:
+        return None, "approval requires one tested endpoint per job. Shadow again with a fresh candidate label"
+    known = endpoints[0] is not None
+    if known and endpoints[0] != target:
+        return None, "the endpoint differs from the one tested. Shadow and evaluate it with a fresh candidate label"
+    warning = "" if known else ". No endpoint recorded. This URL could not be checked against the eval"
     entry.route = {
         "candidate_label": label, "url": url, "model": model, "api_key_env": api_key_env,
         "approved_at": records.utc_now_iso(), "approved_eval_run_id": doc.get("run_id"), "eval_verdict": verdict,
+        "endpoint_matched": known,
         "mode": "live", "forced": False,
         "prompt_fingerprint": fingerprint, "site_key": site_key,
     }
     entry.status = MOVED
     entry.suspended = None
-    entry.log("approved", f"moved to {label} ({model}); eval run {doc.get('run_id')} said {verdict}")
+    entry.log("approved", f"moved to {label} ({model}). Eval run {doc.get('run_id')} said {verdict}{warning}")
     save_registry(root, registry)
-    return entry, f"eval run {doc.get('run_id')} gave {job} {verdict}"
+    return entry, f"eval run {doc.get('run_id')} gave {job} {verdict}{warning}"
 
 
 def set_status(root: Path, job: str, status: str, detail: str) -> JobEntry | None:
@@ -639,8 +681,8 @@ def run_job_eval(
     *,
     judge_config: judge_mod.JudgeConfig | None,
     budget: judge_mod.JudgeBudget | None = None,
-    margin: float = 0.05,
-    min_n: int = 30,
+    margin: float = ev.DEFAULT_MARGIN,
+    min_n: int = ev.DEFAULT_MIN_N,
     judge_concurrency: int = 4,
     transport: httpx.AsyncBaseTransport | None = None,
     run_id: str | None = None,
@@ -686,6 +728,10 @@ def run_job_eval(
         site = by_id.get(job)
         summary["prompt_fingerprint"] = site.prompt_fingerprint if site else None
         summary["site_key"] = site.approval_key if site else None
+        # A label may have been reused. The most common model across the
+        # whole run is not necessarily the model that answered this job.
+        summary["candidate_models"] = sorted({p.shadow.candidate_model for p in pairs})
+        summary["candidate_endpoints"] = sorted({p.shadow.endpoint_sha256 for p in pairs}, key=lambda x: x or "")
         kinds = Counter(p.workload for p in pairs)
         summary["workload_type"] = kinds.most_common(1)[0][0] if kinds else None
         results[job] = summary
@@ -775,14 +821,16 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     e.add_argument("--judge-timeout", type=float, default=120.0, help="seconds per judge call (default 120)")
     e.add_argument("--judge-concurrency", type=int, default=4, help="judge calls in flight (default 4)")
     e.add_argument("--max-per-job", type=int, default=None, metavar="N", help="judge at most N calls per job")
-    e.add_argument("--margin", type=float, default=0.05)
-    e.add_argument("--min-n", type=int, default=30)
+    e.add_argument("--margin", type=float, default=ev.DEFAULT_MARGIN,
+                   help="difference margin (default 0.05). Wider margins cannot authorize routing")
+    e.add_argument("--min-n", type=int, default=ev.DEFAULT_MIN_N,
+                   help="minimum judged items per job (default 30). Lower settings are for exploration only")
     e.add_argument("--json", action="store_true")
 
     a = actions.add_parser("approve", help="move one job to your model (needs a passing job eval of its current prompt)")
     a.add_argument("job")
     a.add_argument("--candidate", required=True)
-    a.add_argument("--url", required=True, help="OpenAI-compatible server, e.g. http://gpu-box:8000/v1")
+    a.add_argument("--url", required=True, help="same candidate URL used for shadowing, without credentials, query or fragment")
     a.add_argument("--model", required=True)
     a.add_argument("--api-key-env", default=None, metavar="VAR")
 
@@ -837,7 +885,8 @@ def handle(args: argparse.Namespace, *, transport: httpx.AsyncBaseTransport | No
                 print(f"throttle jobs approve: refused. {reason}.", file=sys.stderr)
                 return EXIT_FAILED
             print(f"Moved: {args.job} now runs on {args.candidate} ({args.model}). {reason}.")
-            print("  Anything doubtful still goes to the API. Undo: throttle jobs undo " + args.job)
+            print("  This approval checks quality. Verify serving costs separately.")
+            print("  Undo with throttle jobs undo " + args.job)
             return EXIT_OK
         if action in ("undo", "pin", "unpin"):
             status, detail = {
@@ -897,6 +946,12 @@ def _eval(args: argparse.Namespace, root: Path, transport: httpx.AsyncBaseTransp
         print(f"{job}: {result['verdict']} ({result['wins']} better, {result['ties']} same, "
               + (f"{unsure} judge unsure, " if unsure else "")
               + f"{result['losses']} worse of {judged} judged)")
+        if result["verdict"] in PASSING:
+            error = _approval_threshold_error(doc, result)
+            if error:
+                print(f"  Research result only. {error}.")
+        elif result.get("reasons"):
+            print(f"  {result['reasons'][0]}")
     print(f"Saved {doc['path']}")
     return EXIT_OK
 

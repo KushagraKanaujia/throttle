@@ -1,0 +1,239 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from throttle.cli import main
+from throttle.own import impact, records
+
+
+ROUTING = Path(__file__).resolve().parents[1] / "examples/support/routing.json"
+
+
+def sample():
+    return json.loads(ROUTING.read_text())
+
+
+def tool_sample():
+    return json.loads(impact.DEMO.read_text())
+
+
+def run(spec, tmp_path, capsys, *extra):
+    src = tmp_path / "review.json"
+    src.write_text(json.dumps(spec))
+    code = main(["impact", str(src), "--json", *extra])
+    out = capsys.readouterr()
+    return code, out
+
+
+def test_demo_is_reproducible_and_blocks_on_file(tmp_path, capsys):
+    assert main(["impact", "--example"]) == 0
+    spec = json.loads(capsys.readouterr().out)
+    assert main(["impact", "--demo", "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["demo"] and doc["gate"] == "BLOCK" and doc["decision"] == "tool"
+    assert (doc["current_correct"], doc["proposed_correct"]) == (19, 14)
+    assert doc["counts"] == {"regression": 5, "fix": 0, "kept": 14, "unresolved": 1}
+    assert doc["cases"][0] == {"id": "R01", "expected": "skip_delivery", "current": "skip_delivery",
+                               "output_only": "cancel_subscription", "rules_only": "skip_delivery",
+                               "combined": "cancel_subscription", "status": "regression", "fails_with": "output"}
+    code, out = run(spec, tmp_path, capsys)
+    assert code == 1 and json.loads(out.out) == dict(doc, demo=False)
+    spec["cases"] = [dict(case, candidate=case["current"]) for case in spec["cases"] if case["id"] != "R20"]
+    code, out = run(spec, tmp_path, capsys)
+    assert code == 0 and json.loads(out.out)["proposed_correct"] == 19
+    assert main(["impact", "--demo"]) == 0
+    text = capsys.readouterr().out
+    assert "R01  REGRESSION  skip_delivery -> cancel_subscription" in text and "New rules" not in text
+
+
+def test_routing_example_fails_only_in_combination(tmp_path, capsys):
+    spec = sample()
+    code, out = run(spec, tmp_path, capsys)
+    doc = json.loads(out.out)
+    assert code == 1 and doc["decision"] == "route"
+    assert doc["current_correct"] == doc["proposed_correct"] == 4
+    assert doc["cases"][0] == {"id": "T-104", "current": "urgent", "expected": "urgent",
+                               "output_only": "urgent", "rules_only": "urgent", "combined": "standard",
+                               "status": "regression", "fails_with": "combination"}
+    assert "Only the combination fails" in impact.render(doc)
+    del spec["proposed_routes"]
+    assert run(spec, tmp_path, capsys)[0] == 0
+
+
+@pytest.mark.parametrize("calls,decision", [
+    ([], "no_tool"),
+    ([{"name": "skip_delivery", "arguments": {"delivery_id": "D-204", "note": "PRIVATE"}}], "skip_delivery"),
+    ([{"name": "skip_delivery", "arguments": '{"delivery_id": "D-204"}'}], "skip_delivery"),
+    ([{"name": "skip_delivery", "arguments": {"delivery_id": "PRIVATE"}}], "skip_delivery(wrong delivery_id)"),
+    ([{"name": "skip_delivery"}], "skip_delivery(wrong delivery_id)"),
+    ([{"name": "skip_delivery", "arguments": "PRIVATE {"}], "skip_delivery(unreadable arguments)"),
+    ([{"name": "skip_delivery", "arguments": {"delivery_id": "D-204"}}] * 2, "several_tools"),
+])
+def test_tool_decisions(calls, decision, tmp_path, capsys):
+    spec = tool_sample()
+    spec["cases"] = [dict(spec["cases"][0], candidate=calls)]
+    code, out = run(spec, tmp_path, capsys)
+    assert json.loads(out.out)["cases"][0]["combined"] == decision
+    assert code == (0 if decision == "skip_delivery" else 1)
+    assert "PRIVATE" not in out.out + out.err
+
+
+def test_tool_arguments_compare_as_json_and_no_tool_can_be_right():
+    spec = tool_sample()
+    case = dict(spec["cases"][0], arguments={"n": 1})
+    case["current"] = [{"name": "skip_delivery", "arguments": {"n": 1}}]
+    case["candidate"] = [{"name": "skip_delivery", "arguments": {"n": True}}]
+    spec["cases"] = [case, {"id": "quiet", "expected": "no_tool", "current": [], "candidate": []}]
+    doc = impact.review(spec)
+    assert [row["status"] for row in doc["cases"]] == ["regression", "kept"]
+    assert impact._same({"a": [1, None]}, {"a": [1.0, None]}) and not impact._same([0], [False])
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda d: d.update(decision="PRIVATE"), lambda d: d.update(field="intent"),
+    lambda d: d["cases"][0].update(candidate={"name": "skip_delivery"}),
+    lambda d: d["cases"][0].update(candidate=None), lambda d: d["cases"][0].update(candidate=["PRIVATE"]),
+    lambda d: d["cases"][0].update(candidate=[{"name": "PRIVATE TEXT"}]),
+    lambda d: d["cases"][0].update(candidate=[{"name": "no_tool"}]),
+    lambda d: d["cases"][0].update(arguments={}), lambda d: d["cases"][0].update(arguments="PRIVATE"),
+    lambda d: d["cases"][0].update(expected="several_tools"), lambda d: d["cases"][0].update(expected="no_tool"),
+])
+def test_invalid_tool_review_never_passes(mutation, tmp_path, capsys):
+    spec = tool_sample()
+    mutation(spec)
+    code, out = run(spec, tmp_path, capsys)
+    assert code == 2 and not out.out and "PRIVATE" not in out.err
+
+
+@pytest.mark.parametrize("old_access,new_lockout,cause", [
+    ("standard", "urgent", "output"), ("urgent", "standard", "rules"),
+    ("standard", "standard", "either"), ("urgent", "urgent", "combination"),
+])
+def test_separates_causes(old_access, new_lockout, cause):
+    spec = sample()
+    spec["routes"]["access"] = old_access
+    spec["proposed_routes"]["lockout"] = new_lockout
+    assert impact.review(spec)["cases"][0]["fails_with"] == cause
+
+
+def test_repeated_error_is_not_a_pass(tmp_path, capsys):
+    spec = sample()
+    spec["cases"] = [dict(spec["cases"][0], expected="billing")]
+    code, out = run(spec, tmp_path, capsys)
+    assert code == 1 and json.loads(out.out)["counts"]["unresolved"] == 1
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda d: d.update(cases=[]), lambda d: d["cases"].append(d["cases"][0]),
+    lambda d: d.update(proposed_route={}), lambda d: d["routes"].pop("access"),
+    lambda d: d["cases"][0].update(candidate=None), lambda d: d["cases"][0].pop("expected"),
+    lambda d: d["cases"][0].update(candidate={"intent": True}),
+    lambda d: d["cases"][0].update(id="x\n::error::bad"),
+    lambda d: d["cases"][0].update(candidate={"intent": "PRIVATE TEXT"}),
+])
+def test_invalid_data_never_passes(mutation, tmp_path, capsys):
+    spec = sample()
+    mutation(spec)
+    code, out = run(spec, tmp_path, capsys)
+    assert code == 2 and not out.out and "PRIVATE" not in out.err
+
+
+def test_duplicate_keys_not_silently_overwritten(tmp_path, capsys):
+    path = tmp_path / "test.json"
+    path.write_text('{"job":"a","job":"b"}')
+    assert main(["impact", str(path)]) == 2
+    assert "duplicate JSON key" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_saved_capture_join_and_missing_evidence(tmp_path, capsys, provider):
+    spec = sample()
+    spec["cases"] = [{"id": "T-104", "expected": "urgent"}]
+    args = ["--candidate", "next", "--dir", str(tmp_path)]
+    assert run(spec, tmp_path, capsys, *args)[0] == 2
+    body = {"content": [{"type": "text", "text": '{"intent":"lockout"}'}]} if provider == "anthropic" else {
+        "choices": [{"message": {"content": '{"intent":"lockout"}'}}]}
+    call = records.Exchange(provider, "/v1", "original", {"messages": [{"role": "user", "content": "PRIVATE"}]},
+                            body, 200, 10, job=spec["job"], id="T-104")
+    records.append_exchange(call, tmp_path)
+    assert run(spec, tmp_path, capsys, *args)[0] == 2
+    result = records.ShadowResult("T-104", "next", "new", '{"intent":"access","extra":"PRIVATE"}',
+                                  [], records.Usage(), 50, 200)
+    records.append_shadow(result, tmp_path)
+    code, out = run(spec, tmp_path, capsys, *args)
+    assert code == 1 and "PRIVATE" not in out.out + out.err
+    assert json.loads(out.out)["cases"][0]["fails_with"] == "combination"
+    assert run(dict(spec, job="other"), tmp_path, capsys, *args)[0] == 2
+    records.append_shadow(result, tmp_path)
+    assert run(spec, tmp_path, capsys, *args)[0] == 2
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_saved_tool_calls_join(tmp_path, capsys, provider):
+    spec = tool_sample()
+    spec["cases"] = [{"id": "A-101", "expected": "skip_delivery", "arguments": {"delivery_id": "D-204"}}]
+    args = {"delivery_id": "D-204"}
+    body = {"content": [{"type": "tool_use", "id": "x", "name": "skip_delivery", "input": args}],
+            "stop_reason": "tool_use"} if provider == "anthropic" else {
+        "choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [
+            {"id": "x", "type": "function", "function": {"name": "skip_delivery", "arguments": json.dumps(args)}}]}}]}
+    records.append_exchange(records.Exchange(provider, "/v1", "original", {"messages": []}, body, 200, 10,
+                                             job=spec["job"], id="A-101"), tmp_path)
+    records.append_shadow(records.ShadowResult(
+        "A-101", "next", "new", "", [{"name": "cancel_subscription", "arguments": '{"id":"PRIVATE"}'}],
+        records.Usage(), 50, 200), tmp_path)
+    records.append_shadow(records.ShadowResult("A-101", "silent", "new", "", [], records.Usage(), 50, 200), tmp_path)
+    code, out = run(spec, tmp_path, capsys, "--candidate", "next", "--dir", str(tmp_path))
+    assert code == 1 and json.loads(out.out)["cases"][0]["combined"] == "cancel_subscription"
+    assert "PRIVATE" not in out.out + out.err
+    assert run(spec, tmp_path, capsys, "--candidate", "silent", "--dir", str(tmp_path))[0] == 2
+
+
+@pytest.mark.parametrize("text,finish", [
+    ("PRIVATE partial", "content_filter"), ("PRIVATE", "refusal"), ("PRIVATE", "function_call"),
+    ("PRIVATE", "tool_calls"), ('<tool_call>{"name":"delete"}</tool_call>', "stop"), ("", "stop"),
+])
+@pytest.mark.parametrize("broken", ["current", "candidate"])
+def test_unfinished_saved_answer_is_never_no_tool(tmp_path, capsys, text, finish, broken):
+    spec = {"job": "a", "decision": "tool", "cases": [{"id": "x", "expected": "no_tool"}]}
+    good = ("Happy to help.", "stop")
+    old, new = ((text, finish), good) if broken == "current" else (good, (text, finish))
+    body = {"choices": [{"finish_reason": old[1], "message": {"content": old[0]}}]}
+    records.append_exchange(records.Exchange("openai", "/v1", "m", {"messages": []}, body, 200, 10, job="a", id="x"), tmp_path)
+    records.append_shadow(records.ShadowResult("x", "next", "new", new[0], [], records.Usage(), 50, 200,
+                                               finish_reason=new[1]), tmp_path)
+    code, out = run(spec, tmp_path, capsys, "--candidate", "next", "--dir", str(tmp_path))
+    assert code == 2 and not out.out and "PRIVATE" not in out.err
+
+
+def test_finished_text_answer_counts_as_no_tool(tmp_path, capsys):
+    spec = {"job": "a", "decision": "tool", "cases": [{"id": "x", "expected": "no_tool"}]}
+    body = {"choices": [{"finish_reason": "stop", "message": {"content": "Hello."}}]}
+    records.append_exchange(records.Exchange("openai", "/v1", "m", {"messages": []}, body, 200, 10, job="a", id="x"), tmp_path)
+    records.append_shadow(records.ShadowResult("x", "next", "new", "Hi.", [], records.Usage(), 50, 200,
+                                               finish_reason="stop"), tmp_path)
+    assert run(spec, tmp_path, capsys, "--candidate", "next", "--dir", str(tmp_path))[0] == 0
+
+
+def test_demo_is_the_recorded_agent_run():
+    directory = Path(__file__).resolve().parents[1] / "examples/agent/recorded"
+    spec = json.loads((directory / "review.json").read_text())
+    assert spec == tool_sample()
+    settings = json.loads((directory / "settings.json").read_text())
+    assert list(settings["requests"]) == [row["id"] for row in spec["cases"]]
+    assert settings["requests"]["R01"] in "Cancel next week's box. I'm away. Keep my subscription."
+    defined = {item["function"]["name"] for item in settings["tools"]}
+    assert all(call["name"] in defined for row in spec["cases"] for call in row["current"] + row["candidate"])
+
+
+def test_recorded_local_run_preserves_answers_and_result():
+    directory = Path(__file__).resolve().parents[1] / "examples/support/recorded"
+    settings = json.loads((directory / "settings.json").read_text())
+    spec = json.loads((directory / "review.json").read_text())
+    expected = json.loads((directory / "result.json").read_text())
+    assert [(key, answer) for key, _, answer in settings["cases"]] == [
+        (row["id"], row["expected"]) for row in spec["cases"]
+    ]
+    assert dict(impact.review(spec), demo=False) == expected
+    assert [row["id"] for row in expected["cases"] if row["status"] == "regression"] == ["S06"]

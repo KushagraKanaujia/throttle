@@ -290,16 +290,14 @@ def test_no_args_prints_the_loop_and_exits_zero(capsys, monkeypatch):
     lines = out.rstrip("\n").splitlines()
     assert len(lines) <= 20
     assert "Throttle " + __version__ in out
-    assert "Throttle: stop renting your AI. Cut the bill." in out
-    # The loop, in order: scan -> demo -> capture -> workloads -> shadow -> eval -> report.
-    order = ["1. Find the AI calls", "throttle scan .", "2. See the whole loop", "throttle demo",
-             "3. Capture", "throttle capture",
-             "throttle workloads", "throttle shadow", "throttle eval", "throttle report",
-             "throttle jobs approve"]
+    assert "Switch AI models without breaking your agent." in out
+    order = ["throttle impact --demo", "throttle impact --example", "throttle impact review.json",
+             "throttle scan .", "throttle demo", "throttle capture --help",
+             "throttle shadow --help", "throttle eval --help"]
     positions = [out.index(text) for text in order]
     assert positions == sorted(positions)
     assert "DEMO" in out
-    assert "No server yet? throttle demo" in out
+    assert "fails on purpose" in out
     assert "check --help" not in out
     for retired in ("Throttle Cloud", "credits", "throttle upgrade", "Install Ollama",
                     "3 months", "2 weeks", "20%", "$500", "floor"):
@@ -325,8 +323,8 @@ def test_no_args_screen_with_force_color_and_ascii(capsys, monkeypatch):
     assert "\x1b[" in out
     from throttle.style import strip_ansi
     plain = strip_ansi(out)
-    assert "Throttle: stop renting your AI. Cut the bill." in plain
-    assert "throttle shadow --candidate-url URL" in plain
+    assert "Switch AI models without breaking your agent." in plain
+    assert "throttle impact --demo" in plain
 
 
 def test_help_epilog_walks_the_loop_and_every_command_parses(capsys):
@@ -362,7 +360,7 @@ def test_help_lists_no_removed_command(capsys):
         main(["--help"])
     out = capsys.readouterr().out
     assert "==SUPPRESS==" not in out
-    assert "Stop renting your AI" in out
+    assert "Switch AI models without breaking your agent" in out
     for removed in ("validate-sim", "experimental-tuning", "diagnose", "upgrade", "login",
                     "logout", "whoami", "throttle cost", "throttle measure", "Throttle Cloud",
                     "credits", "guidellm"):

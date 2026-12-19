@@ -143,6 +143,8 @@ class ShadowResult:
     error: str | None = None
     ts: str = field(default_factory=utc_now_iso)
     v: int = SCHEMA_VERSION
+    # Earlier records did not identify which server returned the answer.
+    endpoint_sha256: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -291,6 +293,9 @@ def append_shadow(result: ShadowResult, root: Path | None = None) -> Path:
 
 def iter_shadow(candidate: str, root: Path | None = None) -> Iterator[ShadowResult]:
     for record in read_jsonl(shadow_path(candidate, root)):
+        # Different labels can produce the same filename after slug().
+        if record.get("candidate") != candidate:
+            continue
         try:
             yield ShadowResult.from_json(record)
         except (TypeError, ValueError):

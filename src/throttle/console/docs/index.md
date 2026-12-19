@@ -1,16 +1,8 @@
-# Introduction
+# Test a model change
 
-*Stop renting your AI.*
+Start with one decision your agent makes. Run `throttle impact --demo` to see a new model call `cancel_subscription` when the customer asked to skip one box. It runs offline.
 
-![](../illustrations/quickstart.svg)
-
-Throttle cuts your AI bill. It is an open-source CLI (MIT) that sits in front of your OpenAI or Anthropic traffic. It tests each AI job against cheaper models, closed or open, on your own traffic. It moves a job only after it passes and you approve, with automatic fallback to the API. And it retests when a prompt or a model changes.
-
-`throttle route savings` gives you a realized-savings statement you can audit (good for showing your boss).
-
-```text
-capture ──► workloads ──► shadow ──► eval ──► report ──► route ──► refresh
-```
+For real model comparisons, collect approved examples, check the answers and review each function separately. Routing is optional.
 
 ## Start here
 
@@ -27,7 +19,7 @@ capture ──► workloads ──► shadow ──► eval ──► report ─
 - **See it.** Capture your API traffic locally and see what kinds of work it is and what each kind costs at list price.
 - **Prove it.** Your own model answers the same requests in the shadow. A judge, run both ways round, plus automatic checks, gives a verdict per kind of work with 95% confidence intervals.
 - **Price it.** `throttle check` measures what your model costs per million tokens on your GPUs. The report says MOVE, KEEP ON API, NEEDS FINETUNE or NEEDS MORE DATA per kind of work.
-- **Move it.** Switch one approved job at a time to your model. Anything doubtful falls back to the API.
+- **Move it.** Switch one approved job at a time to your model. Detectable errors can fall back. A valid but wrong answer can still get through.
 - **Keep it current.** Rerun the same eval sets on every new open model.
 
 > **Note:** Everything runs on your infra: a proxy you run, your CI and the CLI. Nothing is sent anywhere except the API call your app already makes and the endpoints you configure (your candidate model and your judge). Throttle the company receives nothing. No telemetry.

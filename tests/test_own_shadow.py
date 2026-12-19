@@ -78,6 +78,9 @@ def test_backfill_stores_results_and_skips_on_rerun(tmp_path, capsys, monkeypatc
     assert set(results) == {e.id for e in items}
     one = results[items[0].id]
     assert one.ok and one.output_text == "ans q0" and one.usage.input_tokens == 11 and one.latency_ms >= 0
+    assert one.endpoint_sha256 == sh.endpoint_sha256("http://gpu:8000")
+    stored = r.shadow_path("qwen@vllm", tmp_path).read_text()
+    assert "sk-cand" not in stored and "gpu:8000" not in stored
     out = capsys.readouterr().out
     assert "classification" in out and "3/3 done" in out and "errors: none" in out
     assert "sk-cand" not in out
@@ -111,6 +114,7 @@ def test_backfill_names_context_overflow_and_retries_transport_errors(tmp_path, 
     assert sent.count("down") == 2
     assert stored[b.id].status == sh.FINAL_TRANSPORT_STATUS and not stored[b.id].ok
     assert sh.error_kind(stored[b.id].error) == "connect"
+    assert all(item.endpoint_sha256 == sh.endpoint_sha256("http://gpu:8000") for item in stored.values())
     assert sh.done_ids("qwen@vllm", tmp_path) == {a.id, b.id, c.id}
 
 
@@ -160,6 +164,41 @@ def test_chat_url_forms():
     assert sh.chat_url("http://h:8000") == "http://h:8000/v1/chat/completions"
     assert sh.chat_url("http://h:8000/v1/") == "http://h:8000/v1/chat/completions"
     assert sh.chat_url("http://h/x/chat/completions") == "http://h/x/chat/completions"
+
+
+@pytest.mark.parametrize("url", ["https://svc:private-marker@server/v1", "https://server/v1?key=private-marker",
+                                 "https://server/v1#private-marker", "https://server:private-marker/v1"])
+def test_invalid_or_credentialed_url_is_never_logged_or_sent(tmp_path, capsys, url):
+    _seed(tmp_path, [exchange("request")])
+    args = _args(tmp_path, "--candidate-url", url)
+    assert sh.handle(args) == 2
+    out, err = capsys.readouterr()
+    assert "candidate URL" in err and "private-marker" not in out + err
+    assert not r.shadow_path(args.label, tmp_path).exists()
+
+
+def test_shadow_records_do_not_mix_labels_with_the_same_filename(tmp_path):
+    assert r.shadow_path("a+b", tmp_path) == r.shadow_path("a-b", tmp_path)
+    for label in ("a+b", "a-b"):
+        r.append_shadow(r.ShadowResult(exchange_id=label, candidate=label, candidate_model="q",
+                                       output_text="ok", tool_calls=[], usage=r.Usage(), latency_ms=1, status=200), tmp_path)
+    assert sh.done_ids("a+b", tmp_path) == {"a+b"}
+    assert sh.done_ids("a-b", tmp_path) == {"a-b"}
+
+
+def test_server_errors_do_not_persist_echoed_endpoint_or_key(tmp_path, monkeypatch):
+    _seed(tmp_path, [exchange("request")])
+    monkeypatch.setenv("CAND_KEY", "sk-private-marker")
+
+    def deny(request):
+        echoed = f"{request.url} {request.headers['Authorization']}"
+        return httpx.Response(401, json={"error": {"message": echoed}})
+
+    args = _args(tmp_path, "--api-key-env", "CAND_KEY")
+    assert sh.handle(args, transport=httpx.MockTransport(deny)) == 1
+    stored = r.shadow_path(args.label, tmp_path).read_text()
+    assert "gpu:8000" not in stored and "private-marker" not in stored
+    assert "HTTP 401" in stored
 
 
 # ---------------------------------------------------------------------------

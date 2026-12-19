@@ -1,0 +1,114 @@
+# Test the tool your agent calls
+
+A new model can return a valid tool call and still do the wrong thing. `throttle impact` compares each call with the one your team expects. It runs offline. It never calls a model or executes a tool.
+
+```sh
+throttle impact --demo                      # recorded run, 20 requests
+throttle impact --example > review.json     # the same run as an editable file
+throttle impact review.json                 # exits 1, because decisions are wrong
+```
+
+The `impact` command is newer than the PyPI 0.9.0 package. Run it with `uvx --from git+https://github.com/KushagraKanaujia/throttle throttle impact`, or install a clone with `pip install -e .`
+
+## Write a tool review
+
+One file covers one job, which is one place in your code that calls a model.
+
+```json
+{
+  "job": "support_agent.py::act",
+  "decision": "tool",
+  "cases": [
+    {
+      "id": "R01",
+      "expected": "skip_delivery",
+      "arguments": {"delivery_id": "D-204"},
+      "current": [{"name": "skip_delivery", "arguments": {"delivery_id": "D-204"}}],
+      "candidate": [{"name": "cancel_subscription", "arguments": {"subscription_id": "S-88"}}]
+    }
+  ]
+}
+```
+
+- `expected` is the tool the request should lead to. Decide it before you look at either model's answer. Use `no_tool` when the right move is to call nothing.
+- `arguments` is optional. List only the values that must match exactly, such as an ID. Leave out free text such as a search query. Arguments you do not list are not checked, including extra ones the model adds.
+- `current` and `candidate` are lists of calls. Use `[]` when the model called nothing. Arguments can be an object or the JSON string a provider returns.
+
+| The report says | It means |
+| --- | --- |
+| `cancel_subscription` | That tool was called instead |
+| `skip_delivery(wrong delivery_id)` | Right tool, but a listed argument was missing or different |
+| `skip_delivery(unreadable arguments)` | Right tool, but the arguments were not a JSON object |
+| `no_tool` | No tool was called |
+| `several_tools` | More than one call, so the case fails. Review one decision per case |
+
+A **regression** was right and is now wrong. A **fix** was wrong and is now right. **Kept** is right both times. **Unresolved** is wrong with the new model and was already wrong before. One regression or unresolved case blocks, whatever the total score.
+
+Reports contain the job, case IDs, tool names and the names of mismatched arguments. They never contain argument values or request text.
+
+## Test a label and a routing rule together
+
+Some apps ask the model for a label, then use a table to choose what happens. `impact` can test a change to the label, a change to the table, and both at once. This example is [examples/support/routing.json](../examples/support/routing.json).
+
+T-104 is a team lockout. Support marked it urgent. The old model said `lockout`, the new one said `access`. Both are valid labels.
+
+| Saved output | Current rules | Proposed rules |
+| --- | --- | --- |
+| Current · lockout | urgent | urgent |
+| Candidate · access | urgent | **standard** |
+
+The new output works with the old rules. The new rules work with the old output. Only the combination fails. Each version gets four of five cases right overall because the replacement also fixes a billing ticket. The fix cannot cancel out the new error.
+
+### Write a routing review
+
+Add cases from a representative set, including rare and expensive mistakes. Assign the expected decision independently. Keep customer text out of the file. Use a fresh, opaque identifier per example.
+
+```json
+{
+  "job": "support.py::triage",
+  "field": "intent",
+  "routes": {"lockout": "urgent", "access": "urgent"},
+  "proposed_routes": {"lockout": "urgent", "access": "standard"},
+  "cases": [
+    {"id": "T-104", "expected": "urgent", "current": {"intent":"lockout"}, "candidate": {"intent":"access"}}
+  ]
+}
+```
+
+- `field` selects a top-level string in each saved JSON object. Extra output fields are ignored. Only the selected field is checked.
+- `routes` maps labels to app decisions. Export the actual mapping your app uses. Omit `proposed_routes` if the rules are unchanged. Each table must cover both observed labels. For a direct comparison, map each label to itself.
+- Identifiers and decisions use up to 160 characters. Start with an ASCII letter, digit or underscore. Remaining characters can also include `. / : @ + - #`. Use codes safe for logs. Reports include the job, field name, case IDs and decisions.
+- A **regression** was correct and now fails. A **fix** was incorrect and now passes. **Kept** means both pass, even if the model text changed. **Unresolved** means both miss the expected decision.
+- `fails_with` isolates whether the recorded output, rules, either change alone, or only the combination would fail. These are table lookups. They do not run your code, call a model, execute tools, predict new responses or prove why a model acted.
+
+## Use saved Throttle captures
+
+Replace each case with just `{"id": "CAPTURE_ID", "expected": "skip_delivery"}`, plus `arguments` if you need them. For a routing review, keep the tables. Use the actual exchange ID and job from your capture. Run a [shadow replay](workflow.md#3-shadow) first, under a fresh candidate label.
+
+```sh
+throttle impact labels.json --candidate trial-01 --dir ~/.throttle/own --json
+```
+
+For each listed ID, Throttle looks for one API capture for this job and one shadow answer for the exact label. Use one current model name, one candidate model name and one candidate endpoint digest per file. For older records with no digest, verify the target independently. A tool review reads the saved tool calls. A routing review needs plain JSON text answers, without Markdown fences or tool calls. Missing pairs, filtered answers, tool calls the server could not parse, multiple attempts, unusable replies and unknown routes stop the check. This tests the listed cases only. Verify the export, endpoints and revisions separately.
+
+## Use the exit status in CI
+
+A review file holds saved answers. If someone changes the model, prompt or tools and keeps the old file, the check still reads the old answers. Regenerate the file with every change, or replay in the same job on a trusted runner that holds your captures:
+
+```sh
+LABEL="pr-$GITHUB_SHA"
+throttle shadow --candidate-url "$URL" --candidate-model "$MODEL" --label "$LABEL"
+throttle impact expected-tools.json --candidate "$LABEL"
+```
+
+The replay samples up to 50 requests per type by default. If it skips a request you listed, `impact` exits 2 instead of passing.
+
+After installing a reviewed checkout, run `throttle impact review.json --json` as its own step. Make that step required in your own CI if you want it to block merging. Use a trusted runner for private data. The command writes to stdout and stderr only.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Every proposed decision in a nonempty file matched. The demonstration and sample export also exit 0. |
+| 1 | At least one regression or unresolved error. |
+| 2 | Invalid input or incomplete pairing. Investigate before retrying. |
+
+Machine output uses `throttle.impact/1`. Check `demo` is false on real runs. This is separate from the optional PR contract check and the statistical job evaluation. Passing a file never approves a model or switches traffic.

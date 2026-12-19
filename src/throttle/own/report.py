@@ -678,8 +678,10 @@ def _limits(owned: Mapping[str, Any] | None, eval_doc: Mapping[str, Any] | None,
         "Prefill-heavy traffic is usually cheaper per token than decode-heavy traffic.",
     ]
     out += [
-        "The judge is a model too. Win/tie/loss is its opinion under a fixed rubric, run in both orders to cancel "
-        "position bias, not a human review.",
+        ("The simulated judge follows scripted outcomes. These scores illustrate a review and do not measure "
+         "any model's real accuracy." if demo else
+         "A judge model scores both answer orders under a fixed rubric to reduce position bias. Human review "
+         "can catch mistakes the judge misses."),
         "Quality is measured on the sampled, de-duplicated requests captured so far. New kinds of requests can behave differently.",
         *cost_caveats,
         "Monthly figures assume next month looks like the capture window. Seasonality and growth are not modelled.",
@@ -712,9 +714,9 @@ def summary_lines(report: Mapping[str, Any]) -> list[tuple[str, str]]:
     return [
         ("Monthly API spend", usd(totals["monthly_api_usd"]) if totals["monthly_api_usd"] is not None
          else "not projected (capture under 1 day)"),
-        ("Share movable now", (_pct(totals["movable_share"]) + f" ({usd(totals['movable_api_usd'])}/mo)")
+        ("Spend in MOVE categories", (_pct(totals["movable_share"]) + f" ({usd(totals['movable_api_usd'])}/mo)")
          if totals["movable_share"] is not None else "-"),
-        ("Conservative monthly savings", usd(savings) if savings is not None else
+        ("Projected monthly savings", usd(savings) if savings is not None else
          ("not measured" if report["owned_cost"] is None else "no savings claim")),
     ]
 

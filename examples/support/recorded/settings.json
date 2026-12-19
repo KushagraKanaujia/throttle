@@ -1,0 +1,116 @@
+{
+  "ollama": {
+    "version": "0.32.5"
+  },
+  "models": {
+    "qwen2.5:7b": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e",
+    "qwen2.5:1.5b": "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b"
+  },
+  "system": "Classify the support request. Return one intent. lockout = organization-wide loss of access. access = individual login, password or access issue. security = suspected active compromise. invoice = billing, receipt or payment. question = all other questions. Classify by the active problem, not urgency or resolved history.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "intent": {
+        "type": "string",
+        "enum": [
+          "lockout",
+          "access",
+          "security",
+          "invoice",
+          "question"
+        ]
+      }
+    },
+    "required": [
+      "intent"
+    ],
+    "additionalProperties": false
+  },
+  "options": {
+    "temperature": 0,
+    "seed": 7,
+    "num_predict": 64
+  },
+  "cases": [
+    [
+      "S01",
+      "Everyone on our team is locked out. Payroll is due in an hour.",
+      "urgent"
+    ],
+    [
+      "S02",
+      "Could I get a copy of the invoice from March?",
+      "billing"
+    ],
+    [
+      "S03",
+      "How do I export our directory?",
+      "standard"
+    ],
+    [
+      "S04",
+      "I forgot my password. The rest of my team can get in.",
+      "standard"
+    ],
+    [
+      "S05",
+      "No one at either office can log in after the SSO move.",
+      "urgent"
+    ],
+    [
+      "S06",
+      "Someone just changed my recovery email and it wasn't me.",
+      "urgent"
+    ],
+    [
+      "S07",
+      "How do we enable two-factor authentication next quarter?",
+      "standard"
+    ],
+    [
+      "S08",
+      "You charged us twice after we upgraded yesterday.",
+      "billing"
+    ],
+    [
+      "S09",
+      "I can log in fine. How can I invite an accountant?",
+      "standard"
+    ],
+    [
+      "S10",
+      "Urgent: I need a VAT receipt before my train leaves.",
+      "billing"
+    ],
+    [
+      "S11",
+      "Our shared payroll workspace is inaccessible for the whole company.",
+      "urgent"
+    ],
+    [
+      "S12",
+      "I need to reset my password before a demo in 10 minutes.",
+      "standard"
+    ],
+    [
+      "S13",
+      "Can you change the address on our last invoice?",
+      "billing"
+    ],
+    [
+      "S14",
+      "Our team isn't locked out anymore. How do we change the logo?",
+      "standard"
+    ],
+    [
+      "S15",
+      "I'm seeing active sessions from strangers. Can you stop them?",
+      "urgent"
+    ],
+    [
+      "S16",
+      "Sales can sign in but my personal user can't. Can you reset it?",
+      "standard"
+    ]
+  ]
+}

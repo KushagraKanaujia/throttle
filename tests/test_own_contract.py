@@ -687,3 +687,20 @@ def test_contract_out_and_no_save(tmp_path, capsys):
 def test_contract_saves_nothing_when_there_is_no_data(tmp_path, capsys):
     assert _run(["--candidate", "nobody", "--dir", str(tmp_path)], capsys)[0] == ct.EXIT_USAGE
     assert _saved(tmp_path) == []
+
+
+def test_cli_does_not_certify_a_job_with_only_failed_answers(tmp_path, capsys):
+    exchanges = _seed(tmp_path, r.PROVIDER_OPENAI, n=3)
+    for ex in exchanges:
+        if "triage" in ex.job:
+            result = answer(ex.id, label="candidate", status=500, error="http_500: down")
+        else:
+            result = answer(ex.id, good_reply(r.normalize(ex).last_user_text), label="candidate")
+        r.append_shadow(result, tmp_path)
+    code, out = _run(["--candidate", "candidate", "--dir", str(tmp_path)], capsys)
+    assert code == ct.EXIT_USAGE and "Result: NO DATA" in out.out
+    assert "Result: COMPATIBLE" not in out.out
+    code, out = _run(["--candidate", "candidate", "--dir", str(tmp_path),
+                      "--job", "app/triage.py::triage", "--json"], capsys)
+    assert code == ct.EXIT_USAGE
+    assert json.loads(out.out)["groups"]["job"]["app/triage.py::triage"]["status"] == "no_data"

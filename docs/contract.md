@@ -59,7 +59,7 @@ one file per run, mode 0600. It prints `saved: <path>` on stderr, so
 
 Exit codes: `0` compatible, `6` breaking, `2` usage error or nothing to
 compare (no shadow answers for the label, or none that pair with a captured
-API answer under the filters).
+API answer under the filters, or any paired job or type has zero successful candidate answers and no other group breaks).
 
 ## What it compares
 

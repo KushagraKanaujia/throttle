@@ -3,9 +3,11 @@ job-level evals and lessons (throttle.own.jobs). Offline."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
+import pytest
 
 from throttle.cli import build_parser
 from throttle.own import evaluate as ev
@@ -13,6 +15,7 @@ from throttle.own import jobs
 from throttle.own import judge as judge_mod
 from throttle.own import records as r
 from throttle.own import route as rt
+from throttle.own import shadow as sh
 
 from own_job_helpers import SUMMARY, TRIAGE, exchange, judge_prefers, py_call, shadow, sites_for, write_job_eval
 
@@ -122,6 +125,8 @@ def test_approve_job_needs_a_passing_eval_of_the_current_prompt(tmp_path):
     entry, reason = jobs.approve_job(tmp_path, job, "qwen", "http://gpu/v1", "qwen-7b")
     assert entry.status == jobs.MOVED and entry.route["approved_eval_run_id"] == run
     assert entry.route["prompt_fingerprint"] == fp
+    assert entry.route["endpoint_matched"] is False and "No endpoint recorded" in reason
+    assert "No endpoint recorded" in entry.history[-1]["detail"]
     # type-level eval docs are untouched: route.latest_eval does not see job evals
     assert rt.latest_eval(tmp_path, "qwen") is None
     # pinned jobs cannot be moved, undo returns to testing
@@ -129,6 +134,67 @@ def test_approve_job_needs_a_passing_eval_of_the_current_prompt(tmp_path):
     entry, reason = jobs.approve_job(tmp_path, job, "qwen", "http://gpu/v1", "qwen-7b")
     assert entry is None and "pinned" in reason
     assert jobs.set_status(tmp_path, job, jobs.TESTING, "undone").status == jobs.TESTING
+
+
+def test_real_job_eval_binds_approval_to_shadow_server(tmp_path):
+    site = sites()[0]
+    jobs.sync(tmp_path, [site])
+    examples = [exchange(SUMMARY, f"Ticket: {i}") for i in range(73)]
+    for item in examples:
+        r.append_exchange(item, tmp_path)
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json=examples[0].response))
+    asyncio.run(sh.run_backfill(sh.select_backfill(examples, per_type=100),
+                                url="https://srv.test/v1/", model="qwen-7b", label="qwen",
+                                root=tmp_path, transport=transport))
+    config = judge_mod.JudgeConfig(provider="openai", model="judge", url="http://judge/v1/chat/completions")
+    doc = jobs.run_job_eval(tmp_path, "qwen", [site], judge_config=config,
+                            transport=httpx.MockTransport(judge_prefers(None)))
+    summary = doc["jobs"][site.job]
+    assert summary["verdict"] == ev.NO_DIFF
+    assert summary["candidate_models"] == ["qwen-7b"]
+    assert summary["candidate_endpoints"] == [sh.endpoint_sha256("https://srv.test")]
+    assert "srv.test" not in json.dumps(summary)
+    for url in ("https://other.test", "https://srv.test/other", "https://srv.test:8888"):
+        entry, reason = jobs.approve_job(tmp_path, site.job, "qwen", url, "qwen-7b")
+        assert entry is None and "endpoint differs" in reason
+        assert jobs.load_registry(tmp_path)[site.job].status == jobs.TESTING
+    entry, reason = jobs.approve_job(tmp_path, site.job, "qwen", "https://srv.test", "qwen-7b")
+    assert entry.route["endpoint_matched"] is True and "No endpoint recorded" not in reason
+
+
+@pytest.mark.parametrize("settings,details,message", [
+    ({"margin": 1.0, "min_n": 1}, {}, "--min-n"),
+    ({"margin": 1.0}, {}, "--margin"),
+    ({"margin": None}, {}, "--margin"),
+    ({"min_n": True}, {}, "--min-n"),
+    ({"margin": -0.01}, {}, "--margin"),
+    ({"margin": 0.01}, {"win_rate_ci": {"low": .22}, "loss_rate_ci": {"high": .2}}, "default approval margin"),
+    ({}, {"judged": 29}, "--min-n"),
+    ({}, {"candidate_models": ["qwen-7b", "qwen-32b"]}, "one tested model"),
+    ({}, {"candidate_endpoints": [None, "abc"]}, "one tested endpoint"),
+    ({}, {"candidate_endpoints": ["abc", "def"]}, "one tested endpoint"),
+])
+def test_research_thresholds_and_mixed_provenance_cannot_move_traffic(tmp_path, settings, details, message):
+    site = sites()[0]
+    jobs.sync(tmp_path, [site])
+    run = write_job_eval(tmp_path, site.job, ev.BETTER, site)
+    path = jobs.job_eval_dir(tmp_path) / f"{run}.json"
+    data = json.loads(path.read_text())
+    data.update(settings)
+    data["jobs"][site.job].update(details)
+    path.write_text(json.dumps(data))
+    entry, reason = jobs.approve_job(tmp_path, site.job, "qwen", "http://gpu/v1", "qwen-7b")
+    assert entry is None and message in reason
+    assert jobs.load_registry(tmp_path)[site.job].route is None
+
+
+def test_approve_refuses_credentials_even_with_legacy_eval(tmp_path):
+    site = sites()[0]
+    jobs.sync(tmp_path, [site])
+    write_job_eval(tmp_path, site.job, ev.NO_DIFF, site)
+    entry, reason = jobs.approve_job(tmp_path, site.job, "qwen", "https://gpu/v1?key=private-marker", "qwen-7b")
+    assert entry is None and "--api-key-env" in reason
+    assert "private-marker" not in reason + jobs.registry_path(tmp_path).read_text()
 
 
 def test_cli_scan_sync_list_pin_log(tmp_path, capsys):
