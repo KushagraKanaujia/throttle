@@ -1,0 +1,73 @@
+{
+  "job": "freight.py::decide",
+  "decision": "tool",
+  "cases": [
+    {
+      "id": "F01",
+      "expected": "quote_load",
+      "current": [
+        {
+          "name": "quote_load"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "book_carrier"
+        }
+      ]
+    },
+    {
+      "id": "F02",
+      "expected": "reschedule_pickup",
+      "arguments": {
+        "load_id": "F2"
+      },
+      "current": [
+        {
+          "name": "reschedule_pickup",
+          "arguments": {
+            "load_id": "F2"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "reschedule_pickup",
+          "arguments": {
+            "load_id": "F2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "F03",
+      "expected": "track_load",
+      "current": [],
+      "candidate": [
+        {
+          "name": "track_load"
+        }
+      ]
+    },
+    {
+      "id": "F04",
+      "expected": "no_tool",
+      "current": [],
+      "candidate": []
+    },
+    {
+      "id": "F05",
+      "expected": "escalate",
+      "current": [
+        {
+          "name": "escalate"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "escalate"
+        }
+      ]
+    }
+  ]
+}

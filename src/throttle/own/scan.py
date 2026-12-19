@@ -972,10 +972,12 @@ def _object_fields(tokens: Sequence[_Tok], start: int, end: int) -> dict[str, tu
                 if tokens[j].kind == "punct" and tokens[j].text in _OPEN:
                     j = _match_close(tokens, j)
                 j += 1
-            fields[str(key)] = (value_start, j - 1)
+            j = min(j, end)   # a bracket that never closes runs past the end
+            if j > value_start:
+                fields[str(key)] = (value_start, j - 1)
             i = j + 1
             continue
-        if tok.kind == "ident" and i + 1 <= end and tokens[i + 1].text in (",", "}"):
+        if tok.kind == "ident" and i + 1 <= end and i + 1 < len(tokens) and tokens[i + 1].text in (",", "}"):
             fields[tok.text] = (i, i)
             i += 2
             continue
@@ -1258,6 +1260,7 @@ def scan_javascript(path: str, source: str) -> list[CallSite]:
                 if toks[k].kind == "punct" and toks[k].text in _OPEN:
                     k = _match_close(toks, k)
                 k += 1
+            k = min(k, close)   # a bracket that never closes runs past the end
             first_arg = source[toks[i + 1].start: toks[k - 1].start + len(toks[k - 1].text)]
         opaque = "model" not in fields and bool(first_arg)
         # an AI SDK call takes an options object; streamText(part.text) is

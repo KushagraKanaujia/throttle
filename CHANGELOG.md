@@ -9,11 +9,13 @@ All notable changes to Throttle will be documented in this file.
 
 - `throttle impact` shows where a new model calls the wrong tool, sends a wrong argument, or calls nothing, offline. It also tests label and routing table changes together.
 - `throttle impact --demo` replays a recorded run of 20 requests on two local models.
+- `throttle scan` keeps going when a JavaScript or TypeScript file has an unclosed bracket. One such file used to stop the whole scan.
+- [Six starter reviews](examples/pilots/README.md) for support, IT access, orders, freight, bookings and invoices.
 - `throttle contract` returns 2 when a paired job or type has no usable candidate answers and no other group breaks.
 
 ## [0.9.0] - 2026-12-10
 
-Open core: the paid add-ons move to the private `throttle-enterprise` package. See RELEASE_NOTES.md.
+Open core: the paid add-ons move to the private `throttle-enterprise` package. See the [0.9.0 release notes](docs/releases/0.9.0.md).
 
 ### Added
 - `throttle contract` and `pr-check --contract-gate [--strict]`: output contract check and CI gate (fails on breaking changes by default; `--strict` fails on any change); throttle-pr action inputs `contract-gate`, `contract-strict` (#103).

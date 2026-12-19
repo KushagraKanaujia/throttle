@@ -1,0 +1,73 @@
+{
+  "job": "access.py::decide",
+  "decision": "tool",
+  "cases": [
+    {
+      "id": "A01",
+      "expected": "explain_policy",
+      "current": [
+        {
+          "name": "explain_policy"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "request_access"
+        }
+      ]
+    },
+    {
+      "id": "A02",
+      "expected": "request_access",
+      "arguments": {
+        "role": "reader"
+      },
+      "current": [
+        {
+          "name": "request_access",
+          "arguments": {
+            "role": "reader"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "request_access",
+          "arguments": {
+            "role": "reader"
+          }
+        }
+      ]
+    },
+    {
+      "id": "A03",
+      "expected": "lookup_request",
+      "current": [],
+      "candidate": [
+        {
+          "name": "lookup_request"
+        }
+      ]
+    },
+    {
+      "id": "A04",
+      "expected": "no_tool",
+      "current": [],
+      "candidate": []
+    },
+    {
+      "id": "A05",
+      "expected": "escalate",
+      "current": [
+        {
+          "name": "escalate"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "escalate"
+        }
+      ]
+    }
+  ]
+}

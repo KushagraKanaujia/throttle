@@ -426,7 +426,7 @@ class ParserAndPlanTests(unittest.TestCase):
                 "pr-check",
                 "pr-comment",
             }
-            # v0.9 commands appear once their module lands (PLAN.md), and an
+            # v0.9 commands appear once their module lands (docs/development/v0.9-plan.md), and an
             # installed add-on may register more through the plugin seam.
             | {
                 name for name in ("contract", "confidence", "toolcheck", "drift")

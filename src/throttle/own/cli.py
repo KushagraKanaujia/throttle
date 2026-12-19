@@ -31,7 +31,7 @@ STAGES: dict[str, str] = {
     "jobs": "throttle.own.jobs",
     "pr-check": "throttle.own.prcheck",
     "pr-comment": "throttle.own.github",
-    # v0.9.0 free features: each line is owned by one feature branch (PLAN.md).
+    # v0.9.0 free features: each line is owned by one feature branch (docs/development/v0.9-plan.md).
     # A module that does not exist yet is skipped by _available().
     "contract": "throttle.own.contract",          # F1 output contract check + CI gate
     "confidence": "throttle.own.confidence",      # F2 confidence score per switch
