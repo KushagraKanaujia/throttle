@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/KushagraKanaujia/throttle/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KushagraKanaujia/throttle/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/throttle-pro)](https://pypi.org/project/throttle-pro/)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License: 31-day trial](https://img.shields.io/badge/license-31--day_trial-blue)](#license)
 
 **Switch AI models without breaking your agent.**
 
@@ -32,7 +32,7 @@ This is a recorded answer from a real model. [See the whole run](examples/agent/
 With [uv](https://docs.astral.sh/uv/) installed, one command. No API key, no GPU, no account.
 
 ```sh
-uvx --from git+https://github.com/KushagraKanaujia/throttle throttle impact --demo
+uvx --from throttle-pro throttle impact --demo
 ```
 
 ```text
@@ -106,12 +106,12 @@ Evidence stays tied to one call in your code. A passing category average cannot 
 `throttle impact` returns `0` when every decision matches, `1` when one is wrong and `2` when the evidence is incomplete. Make the step required.
 
 ```yaml
-- run: uvx --from git+https://github.com/KushagraKanaujia/throttle throttle impact review.json
+- run: uvx --from throttle-pro throttle impact review.json
 ```
 
 The file holds saved answers, so regenerate it whenever the model, prompt or tools change. [Replay and check in one job](docs/impact.md#use-the-exit-status-in-ci) if you want CI to ask the new model every time.
 
-Add `@<commit-sha>` to the URL to pin a version you have reviewed. To see which AI calls a pull request changes, add the [Throttle PR action](docs/workflow.md#throttle-for-github). It needs `contents: read` and `pull-requests: write`. Pin the action by its full commit SHA.
+Write `throttle-pro==0.9.1` to pin the version you have reviewed. To see which AI calls a pull request changes, add the [Throttle PR action](docs/workflow.md#throttle-for-github). It needs `contents: read` and `pull-requests: write`. Pin the action by its full commit SHA.
 
 ```yaml
 - uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@36b780e48b001c2309c09aba306b788a96abfce4 # v0.9.0
@@ -125,15 +125,15 @@ Capture goes through a proxy you run. Replay sends those requests to the candida
 
 ## Install
 
-The published package finds the AI calls in your code and includes capture, replay and evaluation. Python 3.11 or newer.
+The published package, 0.9.1, finds the AI calls in your code, compares tool calls, and includes capture, replay and evaluation. Python 3.11 or newer.
 
 ```sh
-pip install "throttle-pro==0.9.0"
+pip install "throttle-pro==0.9.1"
 throttle scan .
 throttle demo
 ```
 
-`scan` lists each AI call with an estimated cost, offline. `--json` uses `throttle.own.scan/1`. The `impact` command is newer than 0.9.0, so run it with the `uvx` command above or from a clone.
+`scan` lists each AI call with an estimated cost, offline. `--json` uses `throttle.own.scan/1`.
 
 ## Docs
 
@@ -151,4 +151,6 @@ Tests run offline. See [CONTRIBUTING.md](CONTRIBUTING.md). Have a model switch t
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+You can read the code and try Throttle for up to 31 days, for yourself or your company. To keep using it after that, you need a paid license: write to [kush@throttle-pro.com](mailto:kush@throttle-pro.com) or [start a pilot](https://www.throttle-pro.com/pilot).
+
+The full terms are the [PolyForm Free Trial License 1.0.0](LICENSE). Version 0.9.0 and earlier stay under MIT, and so does the code outside contributors wrote for them. See [NOTICE](NOTICE).

@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "throttle-pro"
-version = "0.9.0"
+version = "0.9.1"
 description = "Switch AI models without breaking your agent. Replay the same requests on a new model and see every wrong tool call before you ship."
 keywords = ["llm", "openai", "anthropic", "regression-testing", "ai-agents", "tool-calling", "model-migration", "ci", "llm-evaluation", "llm-judge", "vllm", "sglang", "ollama", "model-routing"]
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "LicenseRef-PolyForm-Free-Trial-1.0.0 AND MIT"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.27,<1",

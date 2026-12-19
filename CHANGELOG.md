@@ -4,13 +4,22 @@ All notable changes to Throttle will be documented in this file.
 
 ## [Unreleased]
 
-- Check the recorded model, endpoint and evaluation thresholds before approving a job. Legacy evidence without an endpoint produces a warning.
-- Separate simulated job approvals and their serving costs from workload projections in the offline demo.
+## [0.9.1] - 2026-12-19
 
+See the [0.9.1 release notes](docs/releases/0.9.1.md).
+
+### Changed
+- **License.** Throttle moves from MIT to the PolyForm Free Trial License 1.0.0: up to 31 days to try it, then a paid license. 0.9.0 and earlier stay under MIT. See [NOTICE](NOTICE).
+
+### Added
 - `throttle impact` shows where a new model calls the wrong tool, sends a wrong argument, or calls nothing, offline. It also tests label and routing table changes together.
 - `throttle impact --demo` replays a recorded run of 20 requests on two local models.
-- `throttle scan` keeps going when a JavaScript or TypeScript file has an unclosed bracket. One such file used to stop the whole scan.
 - [Six starter reviews](examples/pilots/README.md) for support, IT access, orders, freight, bookings and invoices.
+
+### Fixed
+- Check the recorded model, endpoint and evaluation thresholds before approving a job. Legacy evidence without an endpoint produces a warning.
+- Separate simulated job approvals and their serving costs from workload projections in the offline demo.
+- `throttle scan` keeps going when a JavaScript or TypeScript file has an unclosed bracket. One such file used to stop the whole scan.
 - `throttle contract` returns 2 when a paired job or type has no usable candidate answers and no other group breaks.
 
 ## [0.9.0] - 2026-12-10
