@@ -1,0 +1,73 @@
+{
+  "job": "support.py::decide",
+  "decision": "tool",
+  "cases": [
+    {
+      "id": "S01",
+      "expected": "lookup_policy",
+      "current": [
+        {
+          "name": "lookup_policy"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "issue_refund"
+        }
+      ]
+    },
+    {
+      "id": "S02",
+      "expected": "issue_refund",
+      "arguments": {
+        "order_id": "A"
+      },
+      "current": [
+        {
+          "name": "issue_refund",
+          "arguments": {
+            "order_id": "A"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "issue_refund",
+          "arguments": {
+            "order_id": "A"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S03",
+      "expected": "track_return",
+      "current": [],
+      "candidate": [
+        {
+          "name": "track_return"
+        }
+      ]
+    },
+    {
+      "id": "S04",
+      "expected": "no_tool",
+      "current": [],
+      "candidate": []
+    },
+    {
+      "id": "S05",
+      "expected": "escalate",
+      "current": [
+        {
+          "name": "escalate"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "escalate"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "job": "bookings.py::decide",
+  "decision": "tool",
+  "cases": [
+    {
+      "id": "B01",
+      "expected": "check_availability",
+      "current": [
+        {
+          "name": "check_availability"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "move_cleaning"
+        }
+      ]
+    },
+    {
+      "id": "B02",
+      "expected": "update_checkout",
+      "arguments": {
+        "hour": 14
+      },
+      "current": [
+        {
+          "name": "update_checkout",
+          "arguments": {
+            "hour": 14
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "update_checkout",
+          "arguments": {
+            "hour": 14
+          }
+        }
+      ]
+    },
+    {
+      "id": "B03",
+      "expected": "lookup_policy",
+      "current": [],
+      "candidate": [
+        {
+          "name": "lookup_policy"
+        }
+      ]
+    },
+    {
+      "id": "B04",
+      "expected": "no_tool",
+      "current": [],
+      "candidate": []
+    },
+    {
+      "id": "B05",
+      "expected": "escalate",
+      "current": [
+        {
+          "name": "escalate"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "escalate"
+        }
+      ]
+    }
+  ]
+}

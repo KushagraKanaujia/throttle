@@ -4,11 +4,15 @@
 
 # Throttle
 
+[![CI](https://github.com/KushagraKanaujia/throttle/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KushagraKanaujia/throttle/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/throttle-pro)](https://pypi.org/project/throttle-pro/)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **Switch AI models without breaking your agent.**
 
 Throttle replays the same requests on your current model and a new one, then shows every request where the new model calls the wrong tool. It runs on your machine, and it can fail your build before the change ships.
 
-[Try it](#try-it) · [Test your own agent](docs/impact.md) · [Capture and replay](docs/workflow.md) · [GitHub Actions](#run-it-in-ci) · [Security](#security-model-and-data-flow)
+[Website](https://www.throttle-pro.com) · [Try it](#try-it) · [Test your own agent](docs/impact.md) · [Capture and replay](docs/workflow.md) · [GitHub Actions](#run-it-in-ci) · [Security](#security-model-and-data-flow)
 
 ## The bug a schema check can't see
 
@@ -72,6 +76,8 @@ throttle impact review.json
 ```
 
 It flags the wrong tool, a wrong value in any argument you list, a missing call and extra calls. A fix on one request never hides a new mistake on another.
+
+**Start from a workflow like yours.** Copy a [five-request starter review](examples/pilots/README.md) for customer support, IT access, orders, freight, bookings or invoices, then swap in your own tools.
 
 To skip writing the answers by hand, [capture your app's requests and replay them](docs/workflow.md) on the new model. Then list only the request IDs and the tools you expect. [Full format](docs/impact.md).
 

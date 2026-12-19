@@ -251,3 +251,17 @@ def test_scan_dir_does_not_follow_a_symlink_out_of_the_repo(tmp_path):
     repo.mkdir()
     (repo / "link.py").symlink_to(outside)
     assert scan.scan_dir(repo) == []
+
+
+def test_an_unclosed_bracket_in_javascript_does_not_stop_the_scan():
+    # found on real repos: one file the tokenizer cannot balance crashed the whole scan
+    ok = "export async function f() { return client.chat.completions.create({ model: 'gpt-4o-mini', messages: [] }) }\n"
+    for broken in ("generateText(foo(", "client.messages.create(fn(a", "streamText(a, b(", "generateText(", "generateText({ model: x("):
+        sites = scan.scan_files({"a_broken.ts": broken, "ok.ts": ok})
+        assert "ok.ts::f" in [s.job for s in sites], broken
+
+
+def test_javascript_cut_off_anywhere_does_not_stop_the_scan():
+    for source in (JS, JS.replace(")", ""), JS.replace("}", "")):
+        for end in range(len(source)):
+            scan.scan_files({"cut.ts": source[:end]})

@@ -92,7 +92,9 @@ def test_benchmark_has_no_cache_code():
 
 def _doc_files():
     files = [REPO / "README.md", REPO / "CONTRIBUTING.md", REPO / ".throttle.yaml.example"]
-    files += sorted((REPO / "docs").rglob("*.md"))
+    # Release notes and finished plans are history: they say what was removed.
+    history = {REPO / "docs" / "releases", REPO / "docs" / "development"}
+    files += sorted(p for p in (REPO / "docs").rglob("*.md") if not history & set(p.parents))
     files += sorted((REPO / "validation").glob("*.md"))
     console = REPO / "src" / "throttle" / "console" / "docs"
     # The console changelog is history: it says what older releases shipped.

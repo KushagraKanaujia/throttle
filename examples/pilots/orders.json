@@ -1,0 +1,73 @@
+{
+  "job": "orders.py::decide",
+  "decision": "tool",
+  "cases": [
+    {
+      "id": "O01",
+      "expected": "amend_order",
+      "current": [
+        {
+          "name": "amend_order"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "create_order"
+        }
+      ]
+    },
+    {
+      "id": "O02",
+      "expected": "amend_order",
+      "arguments": {
+        "quantity": 12
+      },
+      "current": [
+        {
+          "name": "amend_order",
+          "arguments": {
+            "quantity": 12
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "amend_order",
+          "arguments": {
+            "quantity": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": "O03",
+      "expected": "track_order",
+      "current": [],
+      "candidate": [
+        {
+          "name": "track_order"
+        }
+      ]
+    },
+    {
+      "id": "O04",
+      "expected": "no_tool",
+      "current": [],
+      "candidate": []
+    },
+    {
+      "id": "O05",
+      "expected": "escalate",
+      "current": [
+        {
+          "name": "escalate"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "escalate"
+        }
+      ]
+    }
+  ]
+}

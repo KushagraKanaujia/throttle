@@ -1,0 +1,73 @@
+{
+  "job": "invoices.py::decide",
+  "decision": "tool",
+  "cases": [
+    {
+      "id": "I01",
+      "expected": "flag_dispute",
+      "current": [
+        {
+          "name": "flag_dispute"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "send_reminder"
+        }
+      ]
+    },
+    {
+      "id": "I02",
+      "expected": "lookup_balance",
+      "arguments": {
+        "invoice_id": "I2"
+      },
+      "current": [
+        {
+          "name": "lookup_balance",
+          "arguments": {
+            "invoice_id": "I2"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "lookup_balance",
+          "arguments": {
+            "invoice_id": "I2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "I03",
+      "expected": "get_invoice",
+      "current": [],
+      "candidate": [
+        {
+          "name": "get_invoice"
+        }
+      ]
+    },
+    {
+      "id": "I04",
+      "expected": "no_tool",
+      "current": [],
+      "candidate": []
+    },
+    {
+      "id": "I05",
+      "expected": "escalate",
+      "current": [
+        {
+          "name": "escalate"
+        }
+      ],
+      "candidate": [
+        {
+          "name": "escalate"
+        }
+      ]
+    }
+  ]
+}

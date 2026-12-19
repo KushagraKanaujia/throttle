@@ -1,6 +1,12 @@
 # Contributing to Throttle
 
-Thank you for considering contributing to Throttle! This document provides basic guidance for contributors.
+Thanks for helping. The most useful things you can send:
+
+- **A model switch that broke something.** [Open an issue](https://github.com/KushagraKanaujia/throttle/issues/new/choose) with a made-up version of the request, the tool you expected and the tool you got.
+- **A starter review for your kind of agent.** Copy a file in [examples/pilots](examples/pilots/README.md) and keep every request invented.
+- **A repo that `throttle scan` reads wrong.** Include the smallest file that shows it.
+
+For a larger change, open an issue first so we can agree on the approach before you write it. Never put real customer text, keys or private IDs in an issue or a pull request.
 
 ## Development Setup
 
@@ -12,7 +18,7 @@ Thank you for considering contributing to Throttle! This document provides basic
 
 ```bash
 # Clone the repository
-git clone https://github.com/throttle-pro/throttle.git
+git clone https://github.com/KushagraKanaujia/throttle.git
 cd throttle
 
 # Create and activate a virtual environment

@@ -237,3 +237,33 @@ def test_recorded_local_run_preserves_answers_and_result():
     ]
     assert dict(impact.review(spec), demo=False) == expected
     assert [row["id"] for row in expected["cases"] if row["status"] == "regression"] == ["S06"]
+
+
+PILOTS = sorted((Path(__file__).resolve().parents[1] / "examples/pilots").glob("*.json"))
+
+
+@pytest.mark.parametrize("path", PILOTS, ids=lambda p: p.stem)
+def test_starter_reviews_hide_a_regression_behind_a_tied_score(path, capsys):
+    assert main(["impact", str(path), "--json"]) == 1
+    doc = json.loads(capsys.readouterr().out)
+    assert (doc["current_correct"], doc["proposed_correct"]) == (4, 4)
+    assert doc["counts"] == {"regression": 1, "fix": 1, "kept": 3, "unresolved": 0}
+
+
+def test_starter_guide_lists_every_review():
+    guide = (PILOTS[0].parent / "README.md").read_text()
+    assert len(PILOTS) == 6
+    for path in PILOTS:
+        assert f"({path.name})" in guide
+        for case in json.loads(path.read_text())["cases"]:
+            assert f"| {case['id']} |" in guide
+
+
+def test_starter_guide_exercise_flags_a_wrong_role(tmp_path, capsys):
+    spec = json.loads((PILOTS[0].parent / "access.json").read_text())
+    spec["cases"][0]["candidate"] = [{"name": "explain_policy"}]
+    code, _ = run(spec, tmp_path, capsys)
+    assert code == 0
+    spec["cases"][1]["candidate"][0]["arguments"]["role"] = "admin"
+    code, out = run(spec, tmp_path, capsys)
+    assert code == 1 and "wrong role" in out.out
