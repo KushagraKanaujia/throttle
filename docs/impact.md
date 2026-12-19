@@ -8,7 +8,7 @@ throttle impact --example > review.json     # the same run as an editable file
 throttle impact review.json                 # exits 1, because decisions are wrong
 ```
 
-The `impact` command is newer than the PyPI 0.9.0 package. Run it with `uvx --from git+https://github.com/KushagraKanaujia/throttle throttle impact`, or install a clone with `pip install -e .`
+The `impact` command needs 0.9.1 or newer. Install it with `pip install throttle-pro`, or run it once with `uvx --from throttle-pro throttle impact --demo`.
 
 ## Write a tool review
 

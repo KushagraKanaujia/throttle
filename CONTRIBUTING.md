@@ -226,4 +226,8 @@ throttle/
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+Throttle is a commercial product with public code. See [LICENSE](LICENSE).
+
+When you send a contribution, you keep the copyright in it. You also give Kushagra Kanaujia, and any company that takes over Throttle, permission to use, change, share, sell and relicense it as part of Throttle, permanently and without payment. Only send work you have the right to give under those terms.
+
+You can change and run the code to prepare a contribution, for as long as that takes.

@@ -60,18 +60,18 @@ Each release has, on its GitHub release page, the wheel, the sdist, a CycloneDX 
 1. Check that a file was built by this repository's release workflow (needs the GitHub CLI):
 
    ```bash
-   pip download throttle-pro==0.9.0 --no-deps -d dl
-   gh attestation verify dl/throttle_pro-0.9.0-py3-none-any.whl --repo KushagraKanaujia/throttle
+   pip download throttle-pro==0.9.1 --no-deps -d dl
+   gh attestation verify dl/throttle_pro-0.9.1-py3-none-any.whl --repo KushagraKanaujia/throttle
    ```
 
-   Offline, with the bundle from the release page: add `--bundle throttle-pro-v0.9.0.provenance.sigstore.jsonl`.
+   Offline, with the bundle from the release page: add `--bundle throttle-pro-v0.9.1.provenance.sigstore.jsonl`.
 
 2. Pin what you verified, so later installs get the same bytes:
 
    ```bash
-   sha256sum dl/throttle_pro-0.9.0-py3-none-any.whl
+   sha256sum dl/throttle_pro-0.9.1-py3-none-any.whl
    # requirements.txt
-   throttle-pro==0.9.0 --hash=sha256:<that hash>
+   throttle-pro==0.9.1 --hash=sha256:<that hash>
    pip install --require-hashes -r requirements.txt
    ```
 
