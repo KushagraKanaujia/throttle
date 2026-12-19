@@ -114,7 +114,7 @@ The file holds saved answers, so regenerate it whenever the model, prompt or too
 Write `throttle-pro==0.9.1` to pin the version you have reviewed. To see which AI calls a pull request changes, add the [Throttle PR action](docs/workflow.md#throttle-for-github). It needs `contents: read` and `pull-requests: write`. Pin the action by its full commit SHA.
 
 ```yaml
-- uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@36b780e48b001c2309c09aba306b788a96abfce4 # v0.9.0
+- uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@cd2a2ab7790446ce8fc40dc9426a497a576a97e0 # v0.9.1
 ```
 
 ## Security model and data flow
