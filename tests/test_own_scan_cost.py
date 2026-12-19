@@ -523,11 +523,12 @@ def test_monthly_output_and_given_tokens_are_labelled(tmp_path, capsys, plain) -
     assert "Add --calls-per-day" not in flat
 
 
-def test_scan_is_first_in_help_welcome_and_readme() -> None:
-    assert HELP_ORDER[0] == "scan"
+def test_impact_and_scan_precede_full_demo() -> None:
+    assert HELP_ORDER[:2] == ("impact", "scan")
     assert GETTING_STARTED.index("throttle scan .") < GETTING_STARTED.index("throttle demo")
     from throttle.cli import WELCOME_STEPS
-    assert WELCOME_STEPS[0][2] == ("throttle scan .",)
+    assert WELCOME_STEPS[0][2] == ("throttle impact --demo",)
+    assert "throttle scan ." in WELCOME_STEPS[2][2]
     readme = (REPO / "README.md").read_text(encoding="utf-8")
     assert "throttle.own.scan/1" in readme and "throttle scan ." in readme
 
@@ -561,7 +562,7 @@ def test_install_steps_never_run_scan_on_a_release_without_it() -> None:
         if "throttle scan" in text and any(_version(pin) < first for pin, _ in _pinned_blocks(text)):
             assert scan_cost.FIRST_RELEASE in text, path.name   # says which release has it
     readme = (REPO / "README.md").read_text(encoding="utf-8")
-    start = readme.index("## Try it in a minute")
+    start = readme.index("## Install")
     pin, block = _pinned_blocks(readme[start:])[0]
     if _version(version) >= first:
         assert _version(pin) >= first and block.splitlines()[1] == "throttle scan .", (version, pin)

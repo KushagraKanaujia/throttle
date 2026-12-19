@@ -118,6 +118,67 @@ def test_every_switched_job_was_judged_on_the_calls_in_the_report(run):
         assert ids and ids <= reported and len(ids) == summary["n"]
 
 
+def test_demo_distinguishes_job_approvals_from_category_estimates(run, monkeypatch, capsys):
+    result, _, base = run
+    from throttle.own import jobs
+
+    report = json.loads(result.json_path.read_text())
+    [doc] = jobs.iter_job_evals(base / "work", demo.CANDIDATE_LABEL)
+    reviews = report["demo_reviews"]
+    assert [r["job"] for r in reviews if r["approved"]] == ["lumen/tickets.py::triage_ticket"]
+    categories = {w["type"]: w for w in report["workloads"]}
+    for review in reviews:
+        job = doc["jobs"][review["job"]]
+        assert review["judged"] == job["judged"]
+        assert review["verdict"] == job["verdict"]
+        assert review["category_judged"] == categories[review["type"]]["quality"]["judged"]
+    assert categories["extraction"]["recommendation"] == rep.MOVE
+    invoice = next(r for r in reviews if r["type"] == "extraction")
+    assert not invoice["approved"] and invoice["verdict"] == "INCONCLUSIVE"
+    assert invoice["judged"] < invoice["category_judged"]
+
+    monkeypatch.setattr(demo, "run_demo", lambda *args, **kwargs: result)
+    parser = argparse.ArgumentParser()
+    demo.add_parser(parser.add_subparsers())
+    assert demo.handle(parser.parse_args(["demo"])) == 0
+    for output in (capsys.readouterr().out, result.html_path.read_text()):
+        assert "Scripted judge" in output and "No live traffic or realized savings" in output
+        assert output.index("triage_ticket") < output.index("agent_turn") < output.index("Projected monthly savings")
+        assert "Valid tool calls fell from 100% to 73%." in output
+        assert f"{invoice['judged']} of {invoice['category_judged']} extraction calls" in output
+        assert "regardless of job approval" in output
+        assert report["demo_approval_projection"]["note"] in output
+
+
+def test_approval_projection_prices_matched_calls_over_full_window(run):
+    from throttle.own import jobs, pricing
+
+    result, _, base = run
+    [doc] = jobs.iter_job_evals(base / "work", demo.CANDIDATE_LABEL)
+    job = doc["jobs"]["lumen/tickets.py::triage_ticket"]
+    ids = set(json.loads(Path(job["evalset_path"]).read_text())["exchange_ids"])
+    prices = pricing.load_prices()
+    exchanges = list(r.iter_exchanges(base / "work"))
+    api = sum(pricing.cost_usd(prices.lookup(e.provider, e.model), e.usage) for e in exchanges if e.id in ids)
+    api *= 30 * demo.TRAFFIC_SCALE / wl.capture_window(exchanges).days
+    projection = result.report["demo_approval_projection"]
+    assert projection["requests"] == len(ids)
+    assert projection["api_usd_per_month"] == pytest.approx(api)
+    floor = result.report["deployment"]["floor_usd_per_month"]
+    assert projection["candidate_usd_per_month"] == floor
+    assert projection["cost_change_usd_per_month"] == pytest.approx(floor - api)
+    assert projection["cost_change_usd_per_month"] > 0 and "more per month" in projection["note"]
+    assert result.report["totals"]["conservative_savings_usd"] > 0
+
+    # A scenario with cheaper GPUs should use the token-cost upper bound.
+    report = {**result.report, "deployment": {"floor_usd_per_month": 0.0}}
+    review = demo.DemoReview(approved_evals=[job])
+    low_floor = review.projection(report, exchanges, prices)
+    assert 0 < low_floor["candidate_usd_per_month"] < floor and "less per month" in low_floor["note"]
+    assert demo.DemoReview().projection(report, exchanges, prices) is None
+    assert review.projection(report, exchanges, pricing.PriceTable([])) is None
+
+
 def test_no_synthetic_capture_after_eval_or_report(tmp_path, monkeypatch):
     from throttle.own import evaluate as ev
     from throttle.own import jobs
@@ -165,8 +226,8 @@ def test_every_number_is_labelled_demo(run):
     assert rep.DEMO_BANNER in page
     assert "<title>DEMO " in page
     # The savings figure and every section heading carry the DEMO tag.
-    assert re.search(r'Saved per month <span class="tag t-demo">DEMO</span>', page)
-    for heading in ("Job by job", "The proof, one click deeper", "How we got these numbers"):
+    assert re.search(r'Projected monthly savings <span class="tag t-demo">DEMO</span>', page)
+    for heading in ("Model change review", "Workload categories", "The proof, one click deeper", "How we got these numbers"):
         assert re.search(rf'<h2>{heading} <span class="tag t-demo">DEMO</span></h2>', page)
     assert '<span class="stamp st-demo">DEMO</span>' in page
     assert not re.search(r"""(src|href)\s*=\s*["']?\s*(https?:)?//""", page, re.I)
@@ -209,7 +270,9 @@ def test_demo_cli(tmp_path, capsys):
     args = parser.parse_args(["demo", "--out", str(tmp_path / "out"), "--site-json", str(site), "--requests", "300"])
     assert demo.handle(args) == 0
     text = capsys.readouterr().out
-    assert "DEMO" in text and "report.html" in text and "Run this on your own traffic: throttle capture" in text
+    assert "DEMO" in text and "report.html" in text and "throttle scan ." in text
+    assert "Approved calls only" not in text
+    assert json.loads((tmp_path / "out" / "report.json").read_text())["demo_approval_projection"] is None
     assert json.loads(site.read_text())["label"] == "DEMO"
     assert demo.handle(parser.parse_args(["demo", "--requests", "10"])) == 2
 

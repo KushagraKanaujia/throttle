@@ -13,6 +13,7 @@ Tests are skipped if no backend is available rather than failing.
 """
 
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import os
 import time
@@ -73,22 +74,19 @@ class ProxyIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         """Start the proxy server."""
-        self.proxy = ProxyServer(
-            backend_url=BACKEND_URL,
-        )
+        @asynccontextmanager
+        async def lifespan(app):
+            await self.proxy.startup()
+            try:
+                yield
+            finally:
+                await self.proxy.shutdown()
 
+        self.proxy = ProxyServer(backend_url=BACKEND_URL, lifespan=lifespan)
         app = self.proxy.app
 
-        @app.on_event("startup")
-        async def startup():
-            await self.proxy.startup()
-
-        @app.on_event("shutdown")
-        async def shutdown():
-            await self.proxy.shutdown()
-
         # Use random port
-        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error")
+        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error", ws="none")
         self.server = uvicorn.Server(config)
 
         # Start server in background

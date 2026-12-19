@@ -183,7 +183,7 @@ def test_no_owned_or_savings_number_without_check(tmp_path):
     _, html_path = rep.write_outputs(report, tmp_path)
     page = html_path.read_text()
     assert "not measured: run `throttle check --url ... --model open-70b`" in page
-    assert "Conservative monthly savings" in page
+    assert "Projected monthly savings" in page
     # The only $ figures are API spend: none of the owned/savings cells carry one.
     owned_cells = re.findall(r'<b class="cost-own[^"]*">(.*?)</b>', page)
     assert owned_cells and all(c == "not measured" for c in owned_cells)
@@ -328,7 +328,7 @@ def test_html_is_self_contained(tmp_path):
     assert "@import" not in page and "url(" not in page
     assert "<link" not in page.lower()
     for section in ("How we got these numbers", "What this does not prove", "Monthly API spend",
-                    "Share movable now", "Conservative monthly savings"):
+                    "Spend in MOVE categories", "Projected monthly savings"):
         assert section in page
     for label in ("MEASURED", "LIST PRICE (", "ASSUMED"):
         assert label in page
@@ -406,7 +406,7 @@ def test_cli_writes_both_files(tmp_path, monkeypatch, capsys):
                                  "--dir", str(root), "--out", str(out)])
     assert rep.handle(args) == 0
     text = capsys.readouterr().out
-    assert "report.html" in text and "Share movable now" in text
+    assert "report.html" in text and "Spend in MOVE categories" in text
     data = json.loads((out / "report.json").read_text())
     assert data["check_id"] == "c1" and data["eval_run_id"] == "run1"
     assert (out / "report.html").exists()

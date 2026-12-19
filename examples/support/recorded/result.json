@@ -1,0 +1,178 @@
+{
+  "schema": "throttle.impact/1",
+  "job": "support.py::triage",
+  "decision": "route",
+  "field": "intent",
+  "cases": [
+    {
+      "id": "S01",
+      "expected": "urgent",
+      "current": "urgent",
+      "output_only": "urgent",
+      "rules_only": "urgent",
+      "combined": "urgent",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S02",
+      "expected": "billing",
+      "current": "billing",
+      "output_only": "billing",
+      "rules_only": "billing",
+      "combined": "billing",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S03",
+      "expected": "standard",
+      "current": "standard",
+      "output_only": "standard",
+      "rules_only": "standard",
+      "combined": "standard",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S04",
+      "expected": "standard",
+      "current": "standard",
+      "output_only": "standard",
+      "rules_only": "standard",
+      "combined": "standard",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S05",
+      "expected": "urgent",
+      "current": "urgent",
+      "output_only": "urgent",
+      "rules_only": "urgent",
+      "combined": "urgent",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S06",
+      "expected": "urgent",
+      "current": "urgent",
+      "output_only": "standard",
+      "rules_only": "urgent",
+      "combined": "standard",
+      "status": "regression",
+      "fails_with": "output"
+    },
+    {
+      "id": "S07",
+      "expected": "standard",
+      "current": "standard",
+      "output_only": "standard",
+      "rules_only": "standard",
+      "combined": "standard",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S08",
+      "expected": "billing",
+      "current": "billing",
+      "output_only": "billing",
+      "rules_only": "billing",
+      "combined": "billing",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S09",
+      "expected": "standard",
+      "current": "standard",
+      "output_only": "standard",
+      "rules_only": "standard",
+      "combined": "standard",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S10",
+      "expected": "billing",
+      "current": "billing",
+      "output_only": "billing",
+      "rules_only": "billing",
+      "combined": "billing",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S11",
+      "expected": "urgent",
+      "current": "urgent",
+      "output_only": "urgent",
+      "rules_only": "urgent",
+      "combined": "urgent",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S12",
+      "expected": "standard",
+      "current": "standard",
+      "output_only": "standard",
+      "rules_only": "standard",
+      "combined": "standard",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S13",
+      "expected": "billing",
+      "current": "billing",
+      "output_only": "billing",
+      "rules_only": "billing",
+      "combined": "billing",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S14",
+      "expected": "standard",
+      "current": "standard",
+      "output_only": "standard",
+      "rules_only": "standard",
+      "combined": "standard",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S15",
+      "expected": "urgent",
+      "current": "urgent",
+      "output_only": "urgent",
+      "rules_only": "urgent",
+      "combined": "urgent",
+      "status": "kept",
+      "fails_with": null
+    },
+    {
+      "id": "S16",
+      "expected": "standard",
+      "current": "standard",
+      "output_only": "standard",
+      "rules_only": "standard",
+      "combined": "standard",
+      "status": "kept",
+      "fails_with": null
+    }
+  ],
+  "counts": {
+    "kept": 15,
+    "fix": 0,
+    "regression": 1,
+    "unresolved": 0
+  },
+  "current_correct": 16,
+  "proposed_correct": 15,
+  "gate": "BLOCK",
+  "demo": false
+}

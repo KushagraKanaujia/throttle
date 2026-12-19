@@ -54,7 +54,7 @@ below the incumbent's (``cand.high < inc.low``). In order:
    bootstrap, keeps an all-wins or all-ties sample (bootstrap CI of width 0)
    from claiming more than its size supports.
 5. NO MATERIAL DIFFERENCE if -m <= net.low and net.high <= m and
-   loss.high <= m. The loss bound needs about 75 loss-free items at m = 0.05,
+   loss.high <= m. The loss bound needs 73 loss-free items at m = 0.05,
    so a small all-TIE sample is INCONCLUSIVE, not "no difference".
 6. INCONCLUSIVE otherwise (the CIs are too wide to tell; get more samples).
 
@@ -135,6 +135,8 @@ WORSE = "WORSE"
 INCONCLUSIVE = "INCONCLUSIVE"
 INSUFFICIENT = "INSUFFICIENT DATA"
 CHECKS_ONLY = "CHECKS ONLY"
+DEFAULT_MARGIN = 0.05
+DEFAULT_MIN_N = 30
 MAX_JUDGE_ERROR_RATE = 0.20
 MAX_ORDER_DISAGREE_RATE = 0.30
 MAX_TRANSPORT_EXCLUDED_RATE = 0.10
@@ -488,9 +490,13 @@ def decide(
         if loss_high is not None and loss_high <= margin:
             return NO_DIFF, [f"{span} lies within +/-{margin:.2f} and the loss rate is at most {loss_high:.0%}"]
         bound = f"{loss_high:.0%}" if loss_high is not None else "unknown"
+        hint = "Shadow more requests."
+        if margin == DEFAULT_MARGIN and n < 73 and loss_high is not None:
+            hint = ("Even with no losses, the 5% bound needs at least 73 judged items in this group. "
+                    "Try throttle shadow with --per-type 100 if budget allows.")
         return INCONCLUSIVE, [
             f"{span} lies within +/-{margin:.2f}, but the loss rate could be as high as {bound} "
-            f"(95% CI) at this sample size; shadow more requests"
+            f"(95% CI) at this sample size. {hint}"
         ]
     return INCONCLUSIVE, [f"{span} is too wide to call at margin {margin:.2f}; shadow more requests"]
 
@@ -659,8 +665,8 @@ def run_eval(
     *,
     judge_config: judge_mod.JudgeConfig | None,
     budget: judge_mod.JudgeBudget | None = None,
-    margin: float = 0.05,
-    min_n: int = 30,
+    margin: float = DEFAULT_MARGIN,
+    min_n: int = DEFAULT_MIN_N,
     classify: Classifier | None = None,
     only_ids: Mapping[str, Sequence[str]] | None = None,
     judge_concurrency: int = 4,
@@ -749,8 +755,8 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--max-judge-calls", type=int, default=600, help="hard cap on judge calls (default 600)")
     parser.add_argument("--judge-max-usd", type=float, default=None, help="hard cap on judge spend, when the price is known")
     parser.add_argument("--judge-concurrency", type=int, default=4, help="judge calls in flight (default 4)")
-    parser.add_argument("--margin", type=float, default=0.05, help="material difference in win minus loss (default 0.05)")
-    parser.add_argument("--min-n", type=int, default=30, help="minimum judged items per type (default 30)")
+    parser.add_argument("--margin", type=float, default=DEFAULT_MARGIN, help="material difference in win minus loss (default 0.05)")
+    parser.add_argument("--min-n", type=int, default=DEFAULT_MIN_N, help="minimum judged items per type (default 30)")
     parser.add_argument("--dir", type=Path, default=None, help="data directory (default ~/.throttle/own)")
     parser.add_argument("--json", action="store_true", help="print the result JSON")
     parser.add_argument("--confidence", action="store_true",

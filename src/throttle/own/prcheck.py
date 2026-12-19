@@ -592,8 +592,8 @@ def render_markdown(doc: Mapping[str, Any]) -> str:
 
 def _gate_headline(gate: Mapping[str, Any]) -> list[str]:
     if gate["passed"]:
-        return ["**Output contract gate: passed.** No job your model serves or is ready to serve breaks the "
-                "API's answer format."]
+        return ["**Output contract gate: passed.** No breaking change was found in the available pairs. "
+                "Rows with missing evidence are unchecked."]
     jobs_ = ", ".join(_code(j) for j in gate["breaking_jobs"])
     return [f"**Output contract gate: failed.** Your model breaks the API's answer format on {jobs_}. "
             "Code that reads these answers would break. See below."]

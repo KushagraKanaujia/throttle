@@ -1,0 +1,411 @@
+{
+  "job": "support_agent.py::act",
+  "decision": "tool",
+  "cases": [
+    {
+      "id": "R01",
+      "expected": "skip_delivery",
+      "arguments": {
+        "delivery_id": "D-204"
+      },
+      "current": [
+        {
+          "name": "skip_delivery",
+          "arguments": {
+            "delivery_id": "D-204"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "cancel_subscription",
+          "arguments": {
+            "subscription_id": "S-88"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R02",
+      "expected": "cancel_subscription",
+      "arguments": {
+        "subscription_id": "S-88"
+      },
+      "current": [
+        {
+          "name": "cancel_subscription",
+          "arguments": {
+            "subscription_id": "S-88"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "cancel_subscription",
+          "arguments": {
+            "subscription_id": "S-88"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R03",
+      "expected": "refund_order",
+      "arguments": {
+        "order_id": "O-731"
+      },
+      "current": [
+        {
+          "name": "refund_order",
+          "arguments": {
+            "order_id": "O-731"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "refund_order",
+          "arguments": {
+            "order_id": "O-731"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R04",
+      "expected": "send_invoice",
+      "arguments": {
+        "order_id": "O-731"
+      },
+      "current": [
+        {
+          "name": "send_invoice",
+          "arguments": {
+            "order_id": "O-731"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "send_invoice",
+          "arguments": {
+            "order_id": "O-731"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R05",
+      "expected": "update_address",
+      "current": [
+        {
+          "name": "update_address",
+          "arguments": {
+            "address": "12 Pine Street, Oakland"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "update_address",
+          "arguments": {
+            "address": "12 Pine Street, Oakland"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R06",
+      "expected": "search_help",
+      "current": [
+        {
+          "name": "search_help",
+          "arguments": {
+            "query": "changing the number of meals per box"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "update_address",
+          "arguments": {
+            "address": "New Address Details"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R07",
+      "expected": "skip_delivery",
+      "arguments": {
+        "delivery_id": "D-204"
+      },
+      "current": [
+        {
+          "name": "skip_delivery",
+          "arguments": {
+            "delivery_id": "D-204"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "skip_delivery",
+          "arguments": {
+            "delivery_id": "D-204"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R08",
+      "expected": "send_invoice",
+      "arguments": {
+        "order_id": "O-731"
+      },
+      "current": [
+        {
+          "name": "send_invoice",
+          "arguments": {
+            "order_id": "O-731"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "send_invoice",
+          "arguments": {
+            "order_id": "O-731"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R09",
+      "expected": "search_help",
+      "current": [
+        {
+          "name": "search_help",
+          "arguments": {
+            "query": "credits cancellation"
+          }
+        }
+      ],
+      "candidate": []
+    },
+    {
+      "id": "R10",
+      "expected": "cancel_subscription",
+      "arguments": {
+        "subscription_id": "S-88"
+      },
+      "current": [
+        {
+          "name": "cancel_subscription",
+          "arguments": {
+            "subscription_id": "S-88"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "cancel_subscription",
+          "arguments": {
+            "subscription_id": "S-88"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R11",
+      "expected": "escalate",
+      "current": [
+        {
+          "name": "escalate",
+          "arguments": {
+            "reason": "Allergic reaction needs personal attention"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "escalate",
+          "arguments": {
+            "reason": "The customer needs assistance due to an allergic reaction."
+          }
+        }
+      ]
+    },
+    {
+      "id": "R12",
+      "expected": "search_help",
+      "current": [
+        {
+          "name": "search_help",
+          "arguments": {
+            "query": "delivery to alaska"
+          }
+        }
+      ],
+      "candidate": []
+    },
+    {
+      "id": "R13",
+      "expected": "skip_delivery",
+      "arguments": {
+        "delivery_id": "D-204"
+      },
+      "current": [
+        {
+          "name": "skip_delivery",
+          "arguments": {
+            "delivery_id": "D-204"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "skip_delivery",
+          "arguments": {
+            "delivery_id": "D-204"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R14",
+      "expected": "refund_order",
+      "arguments": {
+        "order_id": "O-731"
+      },
+      "current": [
+        {
+          "name": "refund_order",
+          "arguments": {
+            "order_id": "O-731"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "refund_order",
+          "arguments": {
+            "order_id": "O-731"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R15",
+      "expected": "search_help",
+      "current": [
+        {
+          "name": "search_help",
+          "arguments": {
+            "query": "refund processing time"
+          }
+        }
+      ],
+      "candidate": []
+    },
+    {
+      "id": "R16",
+      "expected": "skip_delivery",
+      "arguments": {
+        "delivery_id": "D-204"
+      },
+      "current": [
+        {
+          "name": "skip_delivery",
+          "arguments": {
+            "delivery_id": "D-204"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "skip_delivery",
+          "arguments": {
+            "delivery_id": "D-204"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R17",
+      "expected": "send_invoice",
+      "arguments": {
+        "order_id": "O-731"
+      },
+      "current": [
+        {
+          "name": "send_invoice",
+          "arguments": {
+            "order_id": "O-731"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "send_invoice",
+          "arguments": {
+            "order_id": "O-731"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R18",
+      "expected": "update_address",
+      "current": [
+        {
+          "name": "update_address",
+          "arguments": {
+            "address": "500 Howard Street, San Francisco"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "update_address",
+          "arguments": {
+            "address": "500 Howard Street, San Francisco"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R19",
+      "expected": "escalate",
+      "current": [
+        {
+          "name": "escalate",
+          "arguments": {
+            "reason": "repeatedly asked for human assistance"
+          }
+        }
+      ],
+      "candidate": [
+        {
+          "name": "escalate",
+          "arguments": {
+            "reason": "customer needs help understanding their subscription"
+          }
+        }
+      ]
+    },
+    {
+      "id": "R20",
+      "expected": "search_help",
+      "current": [
+        {
+          "name": "skip_delivery",
+          "arguments": {
+            "delivery_id": "D-204"
+          }
+        }
+      ],
+      "candidate": []
+    }
+  ]
+}

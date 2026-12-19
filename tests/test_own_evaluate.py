@@ -378,7 +378,8 @@ def test_order_disagree_threshold_is_30_percent():
     assert _decide(-0.03, 0.04, order_disagree=16) == ev.INSUFFICIENT
 
 
-@pytest.mark.parametrize("n, verdict", [(30, ev.INCONCLUSIVE), (80, ev.NO_DIFF)])
+@pytest.mark.parametrize("n, verdict", [(30, ev.INCONCLUSIVE), (50, ev.INCONCLUSIVE), (72, ev.INCONCLUSIVE),
+                                        (73, ev.NO_DIFF), (80, ev.NO_DIFF)])
 def test_all_ties_needs_enough_items_for_no_difference(n, verdict):
     diffs = [0] * n
     net = st.paired_bootstrap_interval_95(diffs, seed=1)
@@ -388,6 +389,7 @@ def test_all_ties_needs_enough_items_for_no_difference(n, verdict):
     assert got == verdict
     if verdict == ev.INCONCLUSIVE:
         assert "loss rate could be as high as" in reasons[0]
+        assert "73 judged items" in reasons[0] and "--per-type 100" in reasons[0]
 
 
 def test_better_needs_win_low_above_loss_high_plus_margin():

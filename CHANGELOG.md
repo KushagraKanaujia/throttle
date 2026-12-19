@@ -4,7 +4,14 @@ All notable changes to Throttle will be documented in this file.
 
 ## [Unreleased]
 
-## [0.9.0] - unreleased
+- Check the recorded model, endpoint and evaluation thresholds before approving a job. Legacy evidence without an endpoint produces a warning.
+- Separate simulated job approvals and their serving costs from workload projections in the offline demo.
+
+- `throttle impact` shows where a new model calls the wrong tool, sends a wrong argument, or calls nothing, offline. It also tests label and routing table changes together.
+- `throttle impact --demo` replays a recorded run of 20 requests on two local models.
+- `throttle contract` returns 2 when a paired job or type has no usable candidate answers and no other group breaks.
+
+## [0.9.0] - 2026-12-10
 
 Open core: the paid add-ons move to the private `throttle-enterprise` package. See RELEASE_NOTES.md.
 

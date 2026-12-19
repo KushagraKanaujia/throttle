@@ -396,6 +396,7 @@ class ParserAndPlanTests(unittest.TestCase):
         self.assertEqual(
             set(subparser_action.choices),
             {
+                "impact",
                 "scan",
                 "plan",
                 "smoke",
@@ -2369,7 +2370,7 @@ if __name__ == "__main__":
 
 
 class TopLevelHelpTest(unittest.TestCase):
-    """`throttle --help`: the money line first, the loop before the serving tools."""
+    """`throttle --help`: the decision check first, the loop before the serving tools."""
 
     def help_text(self, *argv: str) -> str:
         out = io.StringIO()
@@ -2377,19 +2378,18 @@ class TopLevelHelpTest(unittest.TestCase):
             main([*argv, "--help"])
         return out.getvalue()
 
-    def test_money_line_comes_first(self) -> None:
+    def test_model_change_line_comes_first(self) -> None:
         text = self.help_text()
         body = " ".join(text.split("\n\n", 1)[1].split())
         self.assertTrue(body.startswith(
-            "Stop renting your AI: move each AI job to a cheaper model that does it as well, "
-            "tested on your own traffic."), body[:160])
+            "Switch AI models without breaking your agent."), body[:160])
 
     def test_loop_is_listed_before_the_serving_tools(self) -> None:
         text = self.help_text()
         listing = text.split("positional arguments:", 1)[1].split("options:", 1)[0]
         names = [line.split()[0] for line in listing.splitlines() if line.startswith("    ") and line.split()
                  and not line.startswith("      ")]
-        loop = ["scan", "demo", "capture", "workloads", "shadow", "eval", "report", "route", "refresh", "jobs", "pr-check"]
+        loop = ["impact", "scan", "demo", "capture", "workloads", "shadow", "eval", "report", "route", "refresh", "jobs", "pr-check"]
         self.assertEqual(names[:len(loop)], loop)
         for serving in ("check", "plan", "smoke", "benchmark", "golden", "autotune", "proxy", "savings"):
             self.assertGreater(names.index(serving), names.index("pr-check"), serving)

@@ -618,6 +618,11 @@ def describe(change: Mapping[str, Any]) -> str:
     return f"{words}: {change['path']} ({change['detail']})"
 
 
+def _missing_evidence(doc: Mapping[str, Any]) -> bool:
+    """Calls without a job share one group, so a type can be empty while its job is not."""
+    return any(g["status"] == "no_data" for side in doc["groups"].values() for g in side.values())
+
+
 def render_text(doc: Mapping[str, Any]) -> str:
     lines = [f"Output contract: {doc['candidate']} vs the API's answers on the same {doc['items']} items"
              + (" (strict)" if doc["strict"] else ""), ""]
@@ -639,6 +644,8 @@ def render_text(doc: Mapping[str, Any]) -> str:
     n_break = sum(1 for side in doc["groups"].values() for g in side.values() if g["status"] == "breaking")
     if doc["breaking"]:
         lines.append(f"Result: BREAKING in {n_break} group{'s' if n_break != 1 else ''}. Exit {EXIT_BREAKING}.")
+    elif _missing_evidence(doc):
+        lines.append(f"Result: NO DATA for at least one job or type. Exit {EXIT_USAGE}.")
     else:
         lines.append(f"Result: COMPATIBLE. Exit {EXIT_OK}.")
     return "\n".join(lines)
@@ -710,4 +717,9 @@ def handle(args: argparse.Namespace, *, classify: Any = None) -> int:
             print(f"throttle contract: could not save the result: {exc}", file=sys.stderr)
         else:
             print(f"saved: {path}", file=sys.stderr)
-    return EXIT_BREAKING if doc["breaking"] else EXIT_OK
+    if doc["breaking"]:
+        return EXIT_BREAKING
+    if _missing_evidence(doc):
+        print("throttle contract: at least one paired job or type has no successful candidate answer.", file=sys.stderr)
+        return EXIT_USAGE
+    return EXIT_OK

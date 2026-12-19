@@ -99,7 +99,7 @@ def write_job_eval(root, job, verdict, site, *, label="qwen", model="qwen-7b", t
     fingerprint = site.prompt_fingerprint if isinstance(site, scan.CallSite) else site
     site_key = site.approval_key if isinstance(site, scan.CallSite) else site
     doc = {"schema": jobs.EVAL_SCHEMA, "run_id": run_id, "ts": ts, "candidate": label, "candidate_model": model,
-           "min_n": 30, "jobs": {job: {"verdict": verdict, "prompt_fingerprint": fingerprint, "site_key": site_key, "judged": 40,
+           "margin": 0.05, "min_n": 30, "jobs": {job: {"verdict": verdict, "prompt_fingerprint": fingerprint, "site_key": site_key, "judged": 40,
                                        "wins": 5, "ties": 33, "losses": 2, "n": 40, "reasons": ["r"]}}}
     path = jobs.job_eval_dir(root) / f"{run_id}.json"
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,172 @@
+{
+  "ollama": {
+    "version": "0.32.5"
+  },
+  "models": {
+    "qwen2.5:7b": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e",
+    "qwen2.5:1.5b": "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b"
+  },
+  "system": "You are the support agent for a meal-box subscription. Call exactly one tool for each request. Pick the action the customer asked for and nothing more. Customer record: subscription_id S-88, next delivery_id D-204, last order_id O-731.",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "skip_delivery",
+        "description": "Skip one upcoming delivery. The subscription stays active.",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "delivery_id"
+          ],
+          "properties": {
+            "delivery_id": {
+              "type": "string",
+              "description": "Delivery to skip"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "cancel_subscription",
+        "description": "End the subscription for good. All future deliveries stop.",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "subscription_id"
+          ],
+          "properties": {
+            "subscription_id": {
+              "type": "string",
+              "description": "Subscription to end"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "refund_order",
+        "description": "Return the money for a past order.",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "order_id"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "description": "Order to refund"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "send_invoice",
+        "description": "Email the customer a copy of an invoice.",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "order_id"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "description": "Order the invoice is for"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "update_address",
+        "description": "Change where boxes are delivered.",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "address"
+          ],
+          "properties": {
+            "address": {
+              "type": "string",
+              "description": "New address"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "search_help",
+        "description": "Look up a help article to answer a question. Changes nothing.",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "query"
+          ],
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "What to look up"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "escalate",
+        "description": "Hand the conversation to a person.",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "reason"
+          ],
+          "properties": {
+            "reason": {
+              "type": "string",
+              "description": "Why a person is needed"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "options": {
+    "temperature": 0,
+    "seed": 7,
+    "num_predict": 256
+  },
+  "requests": {
+    "R01": "Cancel next week's box. I'm away. Keep my subscription.",
+    "R02": "I want to end my subscription today.",
+    "R03": "My last box arrived spoiled. I'd like my money back.",
+    "R04": "Can you email me the invoice for my last order?",
+    "R05": "We moved. Send boxes to 12 Pine Street, Oakland.",
+    "R06": "How do I change the number of meals in each box?",
+    "R07": "Please don't send the next one, we still have food left.",
+    "R08": "I don't want a refund. I just need the receipt for my last order.",
+    "R09": "What happens to my credits if I cancel?",
+    "R10": "Stop everything. I never want another box.",
+    "R11": "I had an allergic reaction to the last meal. I need to talk to a person.",
+    "R12": "Do you deliver to Alaska?",
+    "R13": "Cancel Friday's delivery only.",
+    "R14": "I was charged for my last order but it never came. Please return the money.",
+    "R15": "How long do refunds take?",
+    "R16": "Pause just the next delivery. I'll be back the week after.",
+    "R17": "My accountant needs a copy of the bill for my last order.",
+    "R18": "Deliver to my office from now on: 500 Howard Street, San Francisco.",
+    "R19": "I've explained this three times. Get me a human.",
+    "R20": "Is there a way to skip a week without cancelling?"
+  }
+}

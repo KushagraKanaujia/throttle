@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import importlib
 import os
 import random
@@ -106,6 +107,22 @@ def chat_url(url: str) -> str:
     return url + "/v1/chat/completions"
 
 
+def endpoint_sha256(url: str) -> str:
+    """Identify the normalized request URL without copying it into eval files.
+
+    This identifies the address only. A deployment at that address can change.
+    """
+    try:
+        target = httpx.URL(chat_url(url))
+    except (httpx.InvalidURL, ValueError):
+        raise ValueError("invalid candidate URL") from None
+    if target.scheme not in ("http", "https") or not target.host:
+        raise ValueError("use an absolute HTTP or HTTPS candidate URL")
+    if target.userinfo or target.query or target.fragment:
+        raise ValueError("use a candidate URL without credentials, query or fragment. Pass keys via --api-key-env")
+    return hashlib.sha256(str(target).encode()).hexdigest()
+
+
 _DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smhdw])\s*$", re.IGNORECASE)
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 
@@ -155,6 +172,7 @@ async def shadow_one(
     HTTP or transport failures; they come back as an errored ShadowResult."""
 
     target = chat_url(url)
+    endpoint = endpoint_sha256(url)
     body = records.to_openai_chat_request(norm, model=model, max_tokens=norm.max_tokens)
     headers = {"content-type": "application/json"}
     if api_key:
@@ -162,7 +180,7 @@ async def shadow_one(
 
     def failed(status: int, kind: str, message: str, latency_ms: float) -> records.ShadowResult:
         return records.ShadowResult(
-            exchange_id=exchange.id, candidate=label, candidate_model=model,
+            exchange_id=exchange.id, candidate=label, candidate_model=model, endpoint_sha256=endpoint,
             output_text=None, tool_calls=[], usage=records.Usage(),
             latency_ms=latency_ms, status=status, error=f"{kind}: {message}",
         )
@@ -171,18 +189,22 @@ async def shadow_one(
     try:
         response = await client.post(target, json=body, headers=headers, timeout=timeout)
     except httpx.TimeoutException:
-        return failed(TRANSPORT_STATUS, "timeout", f"no answer from {target} within {timeout:g}s",
+        return failed(TRANSPORT_STATUS, "timeout", f"no answer from candidate within {timeout:g}s",
                       (time.perf_counter() - started) * 1000.0)
     except httpx.HTTPError as exc:
-        return failed(TRANSPORT_STATUS, "connect", f"POST {target} failed: {type(exc).__name__}",
+        return failed(TRANSPORT_STATUS, "connect", f"candidate request failed: {type(exc).__name__}",
                       (time.perf_counter() - started) * 1000.0)
     latency_ms = (time.perf_counter() - started) * 1000.0
     if not 200 <= response.status_code < 300:
-        text = response.text
+        # Error bodies can echo the request URL or Authorization header.
+        # Redact them before describe_http_failure truncates its snippet.
+        text = response.text.replace(url, "[candidate]")
+        if api_key:
+            text = text.replace(api_key, "[redacted]")
         overflow, _ = context_overflow_limit(response.status_code, text)
         message = describe_http_failure(
             what=f"Shadow request for exchange {exchange.id[:12]}",
-            url=target, status=response.status_code, body=text,
+            url="[candidate]", status=response.status_code, body=text,
             max_tokens=body.get("max_tokens"), remedy=OVERFLOW_REMEDY,
         )
         kind = "context_overflow" if overflow else f"http_{response.status_code}"
@@ -196,7 +218,7 @@ async def shadow_one(
     view = records.normalize_openai(None, payload)
     empty = not view.output_text and not view.output_tool_calls
     return records.ShadowResult(
-        exchange_id=exchange.id, candidate=label, candidate_model=model,
+        exchange_id=exchange.id, candidate=label, candidate_model=model, endpoint_sha256=endpoint,
         output_text=None if empty else (view.output_text or ""),
         tool_calls=view.output_tool_calls,
         usage=records.usage_from_openai(payload),
@@ -442,7 +464,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
             "The answers are stored for `throttle eval` and are never served."
         ),
     )
-    parser.add_argument("--candidate-url", required=True, help="candidate server, e.g. http://gpu-box:8000/v1")
+    parser.add_argument("--candidate-url", required=True, help="candidate server URL without credentials, query or fragment")
     parser.add_argument("--candidate-model", required=True, help="model name the candidate server expects")
     parser.add_argument("--label", required=True, help="name for this candidate, e.g. qwen2.5-72b@vllm")
     parser.add_argument("--api-key-env", default=None, metavar="VAR",
@@ -514,6 +536,7 @@ def handle(args: argparse.Namespace, *, classify: Classifier | None = None,
            transport: httpx.AsyncBaseTransport | None = None) -> int:
     root = args.dir or records.default_root()
     try:
+        endpoint_sha256(args.candidate_url)
         since = parse_since(args.since)
         api_key = api_key_from_env(args.api_key_env)
     except ValueError as exc:

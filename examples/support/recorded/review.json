@@ -1,0 +1,173 @@
+{
+  "job": "support.py::triage",
+  "field": "intent",
+  "routes": {
+    "lockout": "urgent",
+    "access": "standard",
+    "security": "urgent",
+    "invoice": "billing",
+    "question": "standard"
+  },
+  "cases": [
+    {
+      "id": "S01",
+      "expected": "urgent",
+      "current": {
+        "intent": "lockout"
+      },
+      "candidate": {
+        "intent": "lockout"
+      }
+    },
+    {
+      "id": "S02",
+      "expected": "billing",
+      "current": {
+        "intent": "invoice"
+      },
+      "candidate": {
+        "intent": "invoice"
+      }
+    },
+    {
+      "id": "S03",
+      "expected": "standard",
+      "current": {
+        "intent": "access"
+      },
+      "candidate": {
+        "intent": "question"
+      }
+    },
+    {
+      "id": "S04",
+      "expected": "standard",
+      "current": {
+        "intent": "access"
+      },
+      "candidate": {
+        "intent": "access"
+      }
+    },
+    {
+      "id": "S05",
+      "expected": "urgent",
+      "current": {
+        "intent": "lockout"
+      },
+      "candidate": {
+        "intent": "lockout"
+      }
+    },
+    {
+      "id": "S06",
+      "expected": "urgent",
+      "current": {
+        "intent": "security"
+      },
+      "candidate": {
+        "intent": "access"
+      }
+    },
+    {
+      "id": "S07",
+      "expected": "standard",
+      "current": {
+        "intent": "question"
+      },
+      "candidate": {
+        "intent": "question"
+      }
+    },
+    {
+      "id": "S08",
+      "expected": "billing",
+      "current": {
+        "intent": "invoice"
+      },
+      "candidate": {
+        "intent": "invoice"
+      }
+    },
+    {
+      "id": "S09",
+      "expected": "standard",
+      "current": {
+        "intent": "access"
+      },
+      "candidate": {
+        "intent": "question"
+      }
+    },
+    {
+      "id": "S10",
+      "expected": "billing",
+      "current": {
+        "intent": "invoice"
+      },
+      "candidate": {
+        "intent": "invoice"
+      }
+    },
+    {
+      "id": "S11",
+      "expected": "urgent",
+      "current": {
+        "intent": "lockout"
+      },
+      "candidate": {
+        "intent": "lockout"
+      }
+    },
+    {
+      "id": "S12",
+      "expected": "standard",
+      "current": {
+        "intent": "access"
+      },
+      "candidate": {
+        "intent": "access"
+      }
+    },
+    {
+      "id": "S13",
+      "expected": "billing",
+      "current": {
+        "intent": "invoice"
+      },
+      "candidate": {
+        "intent": "invoice"
+      }
+    },
+    {
+      "id": "S14",
+      "expected": "standard",
+      "current": {
+        "intent": "question"
+      },
+      "candidate": {
+        "intent": "question"
+      }
+    },
+    {
+      "id": "S15",
+      "expected": "urgent",
+      "current": {
+        "intent": "security"
+      },
+      "candidate": {
+        "intent": "lockout"
+      }
+    },
+    {
+      "id": "S16",
+      "expected": "standard",
+      "current": {
+        "intent": "access"
+      },
+      "candidate": {
+        "intent": "access"
+      }
+    }
+  ]
+}

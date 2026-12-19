@@ -1,0 +1,25 @@
+{
+  "job": "support.py::triage",
+  "field": "intent",
+  "routes": {
+    "lockout": "urgent",
+    "access": "urgent",
+    "invoice": "billing",
+    "question": "standard",
+    "how_to": "standard"
+  },
+  "proposed_routes": {
+    "lockout": "urgent",
+    "access": "standard",
+    "invoice": "billing",
+    "question": "standard",
+    "how_to": "standard"
+  },
+  "cases": [
+    {"id": "T-104", "expected": "urgent", "current": {"intent": "lockout"}, "candidate": {"intent": "access"}},
+    {"id": "T-117", "expected": "billing", "current": {"intent": "question"}, "candidate": {"intent": "invoice"}},
+    {"id": "T-125", "expected": "standard", "current": {"intent": "question"}, "candidate": {"intent": "how_to"}},
+    {"id": "T-130", "expected": "standard", "current": {"intent": "how_to"}, "candidate": {"intent": "how_to"}},
+    {"id": "T-142", "expected": "urgent", "current": {"intent": "lockout"}, "candidate": {"intent": "lockout"}}
+  ]
+}

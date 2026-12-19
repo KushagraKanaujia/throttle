@@ -9,10 +9,9 @@ Pure typography and data. It reads only the report document built by
 
 What a reader sees, top to bottom:
 
-1. saved per month (the conservative, low end figure), the four numbers
-   behind it, and where the API bill goes, job by job, as one bar;
-2. job by job: where each kind of job runs, what it costs on the API and on
-   your model, and the proof in plain words;
+1. simulated approval decisions for specific functions (demo only), then
+   projected savings and the API bill split by workload category;
+2. per-category recommendations, costs and supporting evidence;
 3. the proof, one click deeper: win/tie/loss with 95% error bars, sample
    sizes and the judge's order disagreements;
 4. how we got these numbers: what was measured and what was assumed.
@@ -29,8 +28,8 @@ KEEP = "KEEP ON API"
 MORE_DATA = "NEEDS MORE DATA"
 
 JOB_NAMES = {
-    "classification": "Sorting and labels",
-    "extraction": "Pulling out fields",
+    "classification": "Classification",
+    "extraction": "Extraction",
     "summarization": "Summaries",
     "code": "Writing code",
     "agent": "Agent steps",
@@ -40,9 +39,9 @@ JOB_NAMES = {
 
 # recommendation -> (css class, plain status)
 STATUS = {
-    MOVE: ("own", "Moves to your model"),
-    KEEP: ("api", "Stays on the API"),
-    NEEDS_FINETUNE: ("test", "Needs a fine-tune first"),
+    MOVE: ("own", "MOVE · Test individual jobs"),
+    KEEP: ("api", "Keep on the API"),
+    NEEDS_FINETUNE: ("test", "Quality fell"),
     MORE_DATA: ("test", "Needs more data"),
 }
 
@@ -138,7 +137,7 @@ def tag(report: Mapping[str, Any]) -> str:
 
 def proof_words(q: Mapping[str, Any] | None) -> str:
     if not q:
-        return "Not tested yet: no answers from your model for this job."
+        return "No answers from your model for this category yet."
     judged = int(q.get("judged") or 0)
     if not judged:
         return f"Not judged yet ({q.get('verdict') or 'no verdict'})."
@@ -212,7 +211,8 @@ def _net_axis(net: Sequence[float] | None) -> str:
 def _banner(report: Mapping[str, Any], demo_banner: str) -> str:
     kind = mode(report)
     if kind == "demo":
-        return f'<div class="banner b-demo" role="note"><b>{e(demo_banner)}.</b> Every number on this page is DEMO.</div>'
+        return (f'<div class="banner b-demo" role="note"><b>{e(demo_banner)}.</b> '
+                'Scripted judge. No live traffic or realized savings.</div>')
     if kind == "replay":
         src = report.get("source") or {}
         return (f'<div class="banner b-replay" role="note"><b>{e(src.get("headline_label") or "public dataset replay")}.</b> '
@@ -222,8 +222,36 @@ def _banner(report: Mapping[str, Any], demo_banner: str) -> str:
     return ""
 
 
+def _demo_review(report: Mapping[str, Any]) -> str:
+    """Show only the decisions actually attempted by the demo approval gate."""
+
+    if not report.get("demo") or "demo_reviews" not in report:
+        return ""
+    rows = []
+    for item in report["demo_reviews"]:
+        cls, action = ("own", "Approved") if item["approved"] else ("api", "Blocked")
+        path, _, name = item["job"].partition("::")
+        rows.append(
+            f'<li><span class="decision d-{cls}-text">{action}</span>'
+            f'<span><code title="{e(path)}">{e(name)}</code><small>{e(item["judged"])} of '
+            f'{e(item["category_judged"])} {e(item["type"])} calls matched</small></span>'
+            f'<span>{e(item["verdict"])}<small>{e(item.get("detail", ""))}</small></span></li>'
+        )
+    body = (f'<ul class="review-list">{"".join(rows)}</ul>' if rows
+            else '<p>No job was submitted for approval in this run.</p>')
+    projection = report.get("demo_approval_projection")
+    if projection:
+        body += f'<p class="review-cost">{e(projection["note"])}</p>'
+    return (
+        f'<section class="review"><header class="sec"><h2>Model change review{tag(report)}</h2>'
+        '<p>Simulated approvals use only calls matching the current version of each function. '
+        'A passing category alone cannot approve a switch.</p></header>'
+        f'{body}</section>'
+    )
+
+
 def _bill_bar(report: Mapping[str, Any]) -> str:
-    """Where the API bill goes: one bar, one segment per job, colored by where it runs."""
+    """One bar, one segment per category, colored by recommendation."""
 
     jobs = sorted(report["workloads"], key=lambda w: (
         {MOVE: 0, NEEDS_FINETUNE: 1, MORE_DATA: 1, KEEP: 2}[w["recommendation"]], -(w.get("api_usd_per_month") or 0)))
@@ -243,14 +271,14 @@ def _bill_bar(report: Mapping[str, Any]) -> str:
     owned = (report["totals"].get("owned_usd_per_month") or {}).get("high")
     owned_row = ""
     if owned:
-        owned_row = (f'<div class="bar-label">Your model, all-in, for the jobs that move</div>'
+        owned_row = (f'<div class="bar-label">Projected cost for all MOVE categories</div>'
                      f'<div class="bill own-bar"><span class="seg g-gold" style="width:{min(100.0, owned / total * 100):.2f}%"></span></div>')
     return (
         '<div class="billing"><div class="bar-label">Where the API bill goes, per month</div>'
         f'<div class="bill">{"".join(segs)}</div>{owned_row}'
         f'<ul class="bill-key">{"".join(keys)}</ul>'
-        '<p class="legend"><span><i class="dot d-own"></i>moves to your model</span>'
-        '<span><i class="dot d-test"></i>not ready: needs a fine-tune or more data</span><span><i class="dot d-api"></i>stays on the API</span>'
+        '<p class="legend"><span><i class="dot d-own"></i>included in projection</span>'
+        '<span><i class="dot d-test"></i>quality or evidence gap</span><span><i class="dot d-api"></i>keep on the API</span>'
         + ('<span><i class="dot d-gold"></i>your model, all-in</span>' if owned else '') + '</p></div>'
     )
 
@@ -296,39 +324,39 @@ def _hero(report: Mapping[str, Any]) -> str:
     staying = sum(1 for w in jobs if w["recommendation"] == KEEP)
     # "Not ready" is only the jobs that could still move. KEEP ON API is a
     # final call, so it gets its own fact instead of padding this count.
-    not_ready = f"{finetune} need{'s' if finetune == 1 else ''} a fine-tune"
+    not_ready = f"{finetune} need{'s' if finetune == 1 else ''} better quality"
     if more_data:
         not_ready += f", {more_data} need{'s' if more_data == 1 else ''} more data"
     api = totals.get("monthly_api_usd")
     movable = totals.get("movable_api_usd")
     facts = [
         ("api", "API bill", money(api) if api is not None else "not projected", "a month, at API prices"),
-        ("own", "Can move", pct(share) if share is not None else "-",
-         (f"{money(movable)} a month, " if movable is not None else "") + f"{moving} job{'s' if moving != 1 else ''}"),
+        ("own", "In projection", pct(share) if share is not None else "-",
+         (f"{money(movable)} a month, " if movable is not None else "") + f"{moving} categor{'ies' if moving != 1 else 'y'}"),
         ("gold", "Your model costs", money(owned_total["high"]) if owned_total else
          ("not measured" if not measured else "-"),
          "a month, high end" + (", the always-on GPU" if totals.get("floor_applied") else "")),
         ("test", "Not ready", str(testing), not_ready),
         ("api", "Stay on the API", str(staying),
-         f"job{'s' if staying != 1 else ''}: no saving or broken output, a final call"),
+         f"categor{'ies' if staying != 1 else 'y'} with no saving or broken output"),
     ]
     cells = "".join(f'<div class="fact f-{cls}"><dt>{e(name)}</dt><dd><b>{e(value)}</b><span>{e(sub)}</span></dd></div>'
                     for cls, name, value, sub in facts)
     legacy = "".join(f'<span class="legacy">{e(n)}: {e(v)}</span>' for n, v in _summary(report))
     if api is not None and movable:
-        lede = (f"Of a {money(api)} monthly API bill, <em>{e(money(movable))}</em> can move to your own model. "
-                + (f"Running it costs about {e(money(owned_total['high']))}." if owned_total else ""))
+        lede = (f"This scenario pools <em>{e(money(movable))}</em> of monthly API spend. "
+                "It assumes all calls in every MOVE category switch, regardless of job approval.")
     elif api is not None:
         lede = f"Nothing is ready to move off the {e(money(api))} monthly API bill yet."
         if testing:
-            lede += f" {testing} job{'s need' if testing != 1 else ' needs'} a fine-tune or more data first."
+            lede += f" {testing} categor{'ies need' if testing != 1 else 'y needs'} better quality or more data first."
         elif staying:
-            lede += f" {staying} job{'s stay' if staying != 1 else ' stays'} on the API."
+            lede += f" {staying} categor{'ies stay' if staying != 1 else 'y stays'} on the API."
     else:
         lede = "The capture window is too short to project a monthly bill."
     return (
         '<section class="hero" aria-label="Savings"><div class="hero-top"><div>'
-        f'<p class="kicker">Saved per month{t}</p>{figure}<p class="hero-note">{e(note)}</p></div>'
+        f'<p class="kicker">Projected monthly savings{t}</p>{figure}<p class="hero-note">{e(note)}</p></div>'
         f'<p class="lede">{lede}</p></div>'
         f'<dl class="facts">{cells}</dl>{_bill_bar(report)}{legacy}'
         '</section>'
@@ -370,23 +398,23 @@ def _jobs(report: Mapping[str, Any]) -> str:
     saved = money(savings) if savings is not None else ("not measured" if report.get("owned_cost") is None else "no claim")
     sums = [
         ("API bill", money(totals.get("monthly_api_usd")) if totals.get("monthly_api_usd") is not None else "not projected", ""),
-        ("Of that, moves to your model", money(totals.get("movable_api_usd")) if totals.get("movable_api_usd") is not None else "-", ""),
+        ("Spend in MOVE categories", money(totals.get("movable_api_usd")) if totals.get("movable_api_usd") is not None else "-", ""),
         ("Your model, all-in", money(owned_total["high"]) if owned_total else "-", ""),
-        ("Saved per month", saved, "grand"),
+        ("Projected monthly savings", saved, "grand"),
     ]
     sum_rows = "".join(f'<div class="sum {cls}"><span>{e(a)}</span><b>{e(b)}</b></div>' for a, b, cls in sums)
     return (
-        f'<section class="jobs"><header class="sec"><h2>Job by job{t}</h2>'
-        '<p>Where each kind of job runs, what it costs, and the proof. Nothing moves without your OK, '
-        'and if your model stumbles the request goes to the API.</p></header>'
-        '<div class="table-wrap"><table class="jobtable"><thead><tr><th scope="col">Job</th><th scope="col">Where it runs</th>'
+        f'<section class="jobs"><header class="sec"><h2>Workload categories{t}</h2>'
+        '<p>MOVE means the category passed the quality and cost checks. '
+        'Test the specific function before approving a switch.</p></header>'
+        '<div class="table-wrap"><table class="jobtable"><thead><tr><th scope="col">Category</th><th scope="col">Recommendation</th>'
         f'<th scope="col" class="num">API, a month</th><th scope="col" class="num">{e(OWNED_COLUMN)}</th>'
         f'<th scope="col">Proof</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
         f'<div class="sums">{sum_rows}</div>'
-        '<p class="fine">Saved = API bill of the jobs that move, minus your model at the high end of its 95% range. '
+        '<p class="fine">Projected savings = API spend in MOVE categories minus your model at the high end of its 95% range. '
         + ("Your model is billed per token from its own measured tokens, so there is no GPU to pay for."
            if _per_token(report) else
-           'The always-on GPU is counted once. A job\'s model cost is its token cost only; the GPU floor is in '
+           'The always-on GPU is counted once. Each category shows token costs only. The GPU floor is in '
            '"Your model, all-in".')
         + '</p></section>'
     )
@@ -400,7 +428,7 @@ def _proof(report: Mapping[str, Any]) -> str:
         rec = w["recommendation"]
         cls, status = STATUS[rec]
         if not q:
-            body = '<p class="fine">No answers from your model for this job yet, so nothing was judged.</p>'
+            body = '<p class="fine">No answers from your model for this category yet, so nothing was judged.</p>'
             n_text = "not tested"
         else:
             judged = int(q.get("judged") or 0)
@@ -446,7 +474,7 @@ def _proof(report: Mapping[str, Any]) -> str:
             f'<ul class="why">{recs}</ul></div></div></details>'
         )
     return (f'<section class="proof"><header class="sec"><h2>The proof, one click deeper{t}</h2>'
-            '<p>Open a job to see win, tie and loss with 95% error bars, sample sizes and how often the judge '
+            '<p>Open a category to see win, tie and loss with 95% error bars, sample sizes and how often the judge '
             'disagreed with itself.</p></header>' + "".join(items) + '</section>')
 
 
@@ -462,9 +490,12 @@ def _ledger(report: Mapping[str, Any], rules: str) -> str:
     rows = "".join(f'<tr><td>{e(i["what"])}</td><td>{chip(i["label"])}</td><td>{e(i["detail"])}</td></tr>'
                    for i in report["labels"])
     limits = "".join(f"<li>{e(x)}</li>" for x in report["does_not_prove"])
+    legend = ("Every number here comes from the simulation. The judge replays scripted outcomes in both orders."
+              if report.get("demo") else
+              "MEASURED labels indicate observed values. ASSUMED labels identify supplied inputs.")
     return (
         f'<section class="ledger"><header class="sec"><h2>How we got these numbers{t}</h2>'
-        '<p>Every number is labelled. MEASURED came from real responses. ASSUMED is a number someone chose.</p></header>'
+        f'<p>{e(legend)}</p></header>'
         '<div class="table-wrap"><table class="labels"><thead><tr><th>Number</th><th>Label</th><th>Where it comes from</th>'
         f'</tr></thead><tbody>{rows}</tbody></table></div>'
         f'<h3>What this does not prove</h3><ol class="limits">{limits}</ol>'
@@ -485,14 +516,14 @@ def render(report: Mapping[str, Any], *, demo_banner: str, rules: str) -> str:
     when = str(report.get("generated_at") or "")[:10]
     head = (
         '<header class="top">'
-        '<div class="brand"><span class="word">throttle</span><span class="kind">Savings report</span></div>'
+        '<div class="brand"><span class="word">throttle</span><span class="kind">Model comparison</span></div>'
         f'<div class="meta"><span class="stamp st-{cls}">{e(words)}</span>'
         f'<span>{e(report.get("candidate"))} vs the API</span><span>{e(sub)}</span><span>{e(when)}</span></div>'
         '</header>'
     )
     footer = (f'<footer><span><span class="word">throttle</span> Generated by <code>throttle {"demo" if demo else "report"}</code> '
               f'at {e(report.get("generated_at"))}, eval {e(report.get("eval_run_id") or "none")}.</span>'
-              '<span>Stop renting your AI.</span></footer>')
+              '<span>Test model changes before release.</span></footer>')
     return "\n".join([
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -500,6 +531,7 @@ def render(report: Mapping[str, Any], *, demo_banner: str, rules: str) -> str:
         f'<style>{CSS}</style></head><body><main class="page">',
         head,
         _banner(report, demo_banner),
+        _demo_review(report),
         _hero(report),
         _jobs(report),
         _proof(report),
@@ -541,6 +573,20 @@ b{font-weight:600}
 .tag{display:inline-block;font:700 9.5px/1 var(--sans);letter-spacing:.16em;padding:4px 7px;border:1px solid var(--bronze);
 color:var(--gold2);border-radius:2px;vertical-align:middle;margin-left:10px;text-transform:uppercase}
 .legacy{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* demo approval decisions */
+.review{margin-top:40px}
+.review .sec{margin-bottom:0}
+.review-list{list-style:none;margin:0;padding:0}
+.review-list li{display:grid;grid-template-columns:130px 1fr 1fr;gap:12px;align-items:baseline;
+padding:14px 0;border-bottom:1px solid var(--line);font-size:14px;break-inside:avoid}
+.review-list code{font-size:15px;color:var(--ivory)}
+.review-list small{display:block;color:var(--ivory2);font-size:13px}
+.decision{font-weight:600}.d-own-text{color:var(--sage)}.d-api-text{color:#e9a58c}
+.review-cost{margin:18px 0 0;font-size:16px;color:var(--ivory)}
+.review+.hero{margin-top:32px;padding-top:30px;border-top:1px solid var(--line)}
+.review+.hero .figure{font-size:clamp(38px,6vw,64px)}
+.review+.hero .lede{font-size:21px}
 
 /* hero */
 section.hero{margin-top:0;padding:56px 0 10px}
@@ -669,6 +715,8 @@ flex-wrap:wrap;font-size:12px;color:var(--muted)}
 footer .word{font-size:16px;color:var(--ivory);margin-right:8px}
 
 @media (max-width:900px){
+.review-list li{grid-template-columns:100px 1fr;gap:4px 12px}
+.review-list li>span:last-child{grid-column:2}
 .hero-top{grid-template-columns:1fr}.lede{padding-left:0;border-left:none;font-size:22px}
 .facts{grid-template-columns:1fr 1fr}
 .fact:nth-child(odd){padding-left:0;border-left:none}
@@ -688,6 +736,8 @@ footer .word{font-size:16px;color:var(--ivory);margin-right:8px}
 }
 @media (max-width:560px){
 .page{padding:20px 16px 48px}
+.review-list li{grid-template-columns:1fr}
+.review-list li>span:last-child{grid-column:auto}
 .hero{padding-top:36px}
 .facts{grid-template-columns:1fr}
 .fact,.fact+.fact{padding:14px 0;border-left:none}

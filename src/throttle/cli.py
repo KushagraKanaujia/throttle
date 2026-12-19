@@ -73,29 +73,27 @@ EXIT_USAGE = 2
 EXIT_INCONCLUSIVE = 3
 EXIT_CANCELLED = 130
 
-TAGLINE = (
-    "Stop renting your AI: move each AI job to a cheaper model that does it as "
-    "well, tested on your own traffic."
-)
+TAGLINE = "Switch AI models without breaking your agent."
 
-# The order `throttle --help` lists commands in: the money loop first, then
-# the code-review commands, then the serving tools (advanced).
+# Lead with offline decision checks, followed by replay and serving tools.
 HELP_ORDER = (
-    "scan", "demo", "capture", "workloads", "shadow", "eval", "report", "route", "refresh",
+    "impact", "scan", "demo", "capture", "workloads", "shadow", "eval", "report", "route", "refresh",
     "jobs", "pr-check", "pr-comment",
 )
 
 GETTING_STARTED = """\
-Start here: find the AI calls in your code, what they cost at list price and
-which cheaper models to test (offline, no keys, about 30 seconds; every
-dollar is an ESTIMATE and every cheaper model is UNTESTED):
-    throttle scan .
+Start here: see a new model call the wrong tool (offline, recorded answers).
+    throttle impact --demo
 
-Then the whole loop on made-up data (offline, no keys, every number labelled
-DEMO):
+Check your own labels offline. The sample deliberately returns exit 1.
+    throttle impact --example > review.json
+    throttle impact review.json
+
+Find supported model calls, then explore a full synthetic run:
+    throttle scan .
     throttle demo
 
-The money loop, on your own traffic:
+Compare answers on your own traffic (optional):
 
   1. Capture: a local pass-through proxy in front of the API you already call.
      Then set OPENAI_BASE_URL=http://127.0.0.1:8790/v1 and/or
@@ -117,7 +115,7 @@ The money loop, on your own traffic:
        throttle report --candidate NAME --gpu-hourly-rate 2.49 --gpus 2
 
   6. Switch: move one job (it needs a passing job eval), with fallback to
-     the API on any doubtful answer, then audit what it saved:
+     the API on detected errors, then audit what it saved:
        throttle jobs approve JOB --candidate NAME --url URL --model M
        throttle capture --route
        throttle route savings --gpu-hourly-rate 2.49 --gpus 2
@@ -791,7 +789,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _order_help(subparsers: argparse._SubParsersAction) -> None:
-    """List the money loop first in `throttle --help`; every command stays, in its own order after."""
+    """List offline checks first in `throttle --help`; every command stays, in its own order after."""
 
     actions = getattr(subparsers, "_choices_actions", None)
     if not isinstance(actions, list):
@@ -2234,27 +2232,23 @@ def _render_watch_snap(snap) -> None:
     print()
 
 
-WELCOME_TAGLINE = "Throttle: stop renting your AI. Cut the bill."
+WELCOME_TAGLINE = "Switch AI models without breaking your agent."
 WELCOME_STEPS = (
-    ("Find the AI calls in your code, offline, no keys:", None, (
-        "throttle scan .",
+    ("See a new model call the wrong tool:", "Recorded DEMO, offline, no keys.", (
+        "throttle impact --demo",
     )),
-    ("See the whole loop on made-up data:", "offline, no keys, every number labelled DEMO.", (
+    ("Check your own agent:", None, (
+        "throttle impact --example > review.json",
+        "throttle impact review.json",
+    )),
+    ("Find supported AI calls and explore replay:", None, (
+        "throttle scan .",
         "throttle demo",
     )),
-    ("Capture your traffic, see what each job costs:", None, (
-        "throttle capture",
-        "throttle workloads",
-    )),
-    ("Test a cheaper model on it, then eval it:", None, (
-        "throttle shadow --candidate-url URL ...",
-        "throttle eval --candidate NAME ...",
-    )),
-    ("Report what can move, and what it saves:", None, (
-        "throttle report --candidate NAME ...",
-    )),
-    ("Move it once you approve, with API fallback:", None, (
-        "throttle jobs approve JOB ...",
+    ("Compare captured answers with a candidate:", None, (
+        "throttle capture --help",
+        "throttle shadow --help",
+        "throttle eval --help",
     )),
 )
 
@@ -2273,7 +2267,7 @@ def welcome_screen() -> str:
         rows.extend(f"   {st.paint(command, '36')}" for command in commands)
     return "\n".join([
         st.panel(rows, title=f"Throttle {__version__}"),
-        st.dim("No server yet? throttle demo. All commands: throttle --help"),
+        st.dim("The example file fails on purpose. All commands: throttle --help"),
     ])
 
 
