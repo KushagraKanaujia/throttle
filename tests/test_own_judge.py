@@ -314,3 +314,28 @@ def test_failed_judge_call_releases_its_reservation():
     budget = j.JudgeBudget(max_calls=100, max_usd=0.05, price=lambda u: 0.01)
     assert _both(_openai_judge(lambda a, b: "A", status=500), budget) == j.ERROR
     assert budget.reserved_usd == 0 and budget.usd == 0 and budget.stopped is None
+
+
+@pytest.mark.parametrize("provider, model, url, sent, missing", [
+    ("openai", "gpt-6-sol", "https://api.openai.com/v1/chat/completions",
+     {"max_completion_tokens": 4096, "reasoning_effort": "low"}, {"temperature", "max_tokens"}),
+    ("openai", "gpt-4.1", "https://api.openai.com/v1/chat/completions",
+     {"max_completion_tokens": 1024}, {"temperature", "max_tokens", "reasoning_effort"}),
+    ("openai", "gpt-6-sol", "http://localhost:8000/v1/chat/completions",
+     {"max_tokens": 1024, "temperature": 0}, {"reasoning_effort"}),
+    ("anthropic", "claude-sonnet-5-5", "https://api.anthropic.com/v1/messages", {"max_tokens": 1024}, {"temperature"}),
+    ("anthropic", "claude-sonnet-4-6", "https://api.anthropic.com/v1/messages", {"max_tokens": 1024, "temperature": 0}, set()),
+])
+def test_judge_sends_only_settings_the_model_takes(provider, model, url, sent, missing):
+    seen = {}
+
+    def answer(request):
+        seen.update(json.loads(request.content))
+        return httpx.Response(500)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+            await j._call(client, j.JudgeConfig(provider=provider, model=model, url=url), "p")
+
+    asyncio.run(go())
+    assert {k: seen.get(k) for k in sent} == sent and not missing & set(seen)

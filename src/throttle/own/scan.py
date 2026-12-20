@@ -1499,11 +1499,11 @@ def scan_dir(root: Path) -> list[CallSite]:
     files: dict[str, str] = {}
     for path in _walk(root):
         rel = path.relative_to(root).as_posix()
-        if not path.is_file() or not wanted(rel):
+        if not wanted(rel):
             continue
-        if path.is_symlink() and not path.resolve().is_relative_to(root.resolve()):
-            continue  # never read a file outside the repo
         try:
+            if not path.is_file() or (path.is_symlink() and not path.resolve().is_relative_to(root.resolve())):
+                continue  # never read a file outside the repo
             if path.stat().st_size > MAX_FILE_BYTES:
                 continue
             files[rel] = path.read_text(encoding="utf-8", errors="replace")

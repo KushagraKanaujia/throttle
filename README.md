@@ -111,7 +111,7 @@ Evidence stays tied to one call in your code. A passing category average cannot 
 
 The file holds saved answers, so regenerate it whenever the model, prompt or tools change. [Replay and check in one job](docs/impact.md#use-the-exit-status-in-ci) if you want CI to ask the new model every time.
 
-Write `throttle-pro==0.9.1` to pin the version you have reviewed. To see which AI calls a pull request changes, add the [Throttle PR action](docs/workflow.md#throttle-for-github). It needs `contents: read` and `pull-requests: write`. Pin the action by its full commit SHA.
+Write `throttle-pro==0.9.2` to pin the version you have reviewed. To see which AI calls a pull request changes, add the [Throttle PR action](docs/workflow.md#throttle-for-github). It needs `contents: read` and `pull-requests: write`. Pin the action by its full commit SHA.
 
 ```yaml
 - uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@cd2a2ab7790446ce8fc40dc9426a497a576a97e0 # v0.9.1
@@ -125,17 +125,25 @@ Capture goes through a proxy you run. Replay sends those requests to the candida
 
 ## Install
 
-The published package, 0.9.1, finds the AI calls in your code, compares tool calls, and includes capture, replay and evaluation. Python 3.11 or newer.
+The published package, 0.9.2, finds the AI calls in your code, compares tool calls, and includes capture, replay and evaluation. Python 3.11 or newer.
 
 ```sh
-pip install "throttle-pro==0.9.1"
+pip install "throttle-pro==0.9.2"
 throttle scan .
 throttle demo
 ```
 
 `scan` lists each AI call with an estimated cost, offline. `--json` uses `throttle.own.scan/1`.
 
-After 0.9.1, `scan` also lists the settings your replacement model rejects, with the line and the fix. `gpt-6-luna`, for example, refuses tools on Chat Completions unless `reasoning_effort` is `none`. Pick the model with `--to`. [What it checks](docs/workflow.md#settings-the-new-model-rejects).
+Your app may name a model that is about to stop working. OpenAI shuts down `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini` on January 14, 2027. `scan` lists the lines that name a model with a shutdown date, in Python, JavaScript, Go, Java, Swift, C#, Ruby, PHP, Rust and config files. To keep old names out, fail the build:
+
+```bash
+throttle scan . --check
+```
+
+[What it finds](docs/workflow.md#old-model-names-in-any-language).
+
+`scan` also lists the settings your replacement model rejects, with the line and the fix. `gpt-6-luna`, for example, refuses tools on Chat Completions unless `reasoning_effort` is `none`. Pick the model with `--to`. [What it checks](docs/workflow.md#settings-the-new-model-rejects).
 
 ## Docs
 

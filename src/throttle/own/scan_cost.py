@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -45,7 +46,7 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Sequence
 
-from . import appfeed, moves
+from . import appfeed, mentions, moves
 from . import pricing as pricing_mod
 from . import records
 from . import scan as scan_mod
@@ -80,6 +81,7 @@ WHY_OTHER = "other provider, similar price to the first pick"
 WHY_OTHER_ALONE = "other provider, closest cheaper price"
 
 EXIT_OK = 0
+EXIT_FOUND = 1          # --check found a model that is gone or going
 EXIT_USAGE = 2
 
 _DATED = re.compile(r"[-@](\d{4}-\d{2}-\d{2}|\d{8})$")
@@ -262,6 +264,7 @@ WHERE_TEST = "test"
 WHERE_EXAMPLE = "example"
 
 MAX_ROWS = 15          # priced jobs in the table before "--all"
+CHECK_DAYS = 60        # --check fails on a model that shuts down within this many days
 MAX_NOT_PRICED = 8     # lines in the "Not priced" list before "--all"
 EXPR_WIDTH = 40
 
@@ -455,7 +458,7 @@ def run_scan(root: Path, shape: Shape, table: pricing_mod.PriceTable, *, include
     return jobs
 
 
-JUDGE_OPENAI = ("gpt-4.1", "gpt-4o")
+JUDGE_OPENAI = ("gpt-6-sol", "gpt-5.6-terra")
 JUDGE_ANTHROPIC = ("claude-sonnet-4-6", "claude-opus-4-8")
 CANDIDATE_URL = {
     records.PROVIDER_OPENAI: ("https://api.openai.com/v1", "OPENAI_API_KEY"),
@@ -519,7 +522,8 @@ def _labels(jobs: Sequence[JobCost], table: pricing_mod.PriceTable) -> list[str]
                   | {c.price.label for j in counted for c in j.candidates}) or table.labels
 
 
-def to_json(path: str, jobs: Sequence[JobCost], shape: Shape, table: pricing_mod.PriceTable) -> dict[str, Any]:
+def to_json(path: str, jobs: Sequence[JobCost], shape: Shape, table: pricing_mod.PriceTable,
+            old: Sequence[mentions.Mention] = ()) -> dict[str, Any]:
     out_jobs = []
     for j in jobs:
         site = j.site
@@ -574,6 +578,7 @@ def to_json(path: str, jobs: Sequence[JobCost], shape: Shape, table: pricing_mod
         },
         "summary": summary,
         "jobs": out_jobs,
+        "old_models": [m.to_json() for m in old],
         "next_steps": next_steps(jobs),
     }
 
@@ -738,8 +743,54 @@ def _move_rows(counted: Sequence[JobCost], shape: Shape, st: Any) -> list[Any]:
     return [*rows, ""]
 
 
+def _day(text: str) -> str:
+    day = date.fromisoformat(text)
+    return f"{day:%B} {day.day}, {day.year}"
+
+
+def counted_mentions(old: Sequence[mentions.Mention], jobs: Sequence[JobCost], include_all: bool) -> list[mentions.Mention]:
+    """App code only, unless ``include_all`` or there is no app code (the rule :func:`mark_counted` uses)."""
+    in_app = any(j.where == WHERE_APP for j in jobs) or any(m.where == WHERE_APP for m in old)
+    return [m for m in old if include_all or not in_app or m.where == WHERE_APP]
+
+
+def _old_model_rows(old: Sequence[mentions.Mention], hidden: int, st: Any, show_all: bool) -> list[Any]:
+    """Every line that names a model with a shutdown date, the closest date first."""
+    if not old:
+        return []
+    inner = st.columns if st.narrow else st.width - 4
+    today = date.today()
+    places = len({m.path for m in old})
+    name = "names" if len(old) == 1 else "name"
+    rows: list[Any] = [(f"{_plural(len(old), 'line')} in {_plural(places, 'file')} {name} a model that is shut down or "
+                        "shutting down.", ("1",)), ""]
+    left = len(old) if show_all else MAX_ROWS
+    for model, group in mentions.by_urgency(old, today):
+        if left <= 0:
+            break
+        days = group[0].days_left(today)
+        when = (f"{model} shut down {_day(group[0].shutdown_date)}." if days < 0 else
+                f"{model} shuts down today." if days == 0 else
+                f"{model} shuts down {_day(group[0].shutdown_date)}, in {_plural(days, 'day')}.")
+        then = mentions.living(group[0].replacement)
+        maker = "OpenAI" if group[0].provider == records.PROVIDER_OPENAI else "Anthropic"
+        rows.append((when + (f" {maker} names {then} instead." if then else ""), ()))
+        for m in group[:left]:
+            more = f"  and {_plural(m.others, 'other old model')} in this file" if m.others else ""
+            rows.append("  " + st.accent(_fit_left(m.location, max(12, inner - 2 - len(more)))) + st.dim(more))
+        left -= len(group)
+        rows.append("")
+    if left < 0 or (left == 0 and len(old) > MAX_ROWS):
+        rows.append((f"{_plural(len(old) - MAX_ROWS, 'more line')}. --all lists them.", ()))
+    if hidden:
+        rows.append((f"Not shown: {hidden} more in tests, examples or evals.", ()))
+    rows.append(("Dates are for the provider's own API, not Azure, Bedrock or Vertex. To fail a build on these lines, "
+                 "add --check.", ()))
+    return [*rows, ""]
+
+
 def render(path: str, jobs: Sequence[JobCost], shape: Shape, table: pricing_mod.PriceTable, *,
-           show_all: bool = False) -> str:
+           show_all: bool = False, old: Sequence[mentions.Mention] = (), old_hidden: int = 0) -> str:
     from .. import style as style_mod
 
     st = style_mod.get()
@@ -761,6 +812,10 @@ def render(path: str, jobs: Sequence[JobCost], shape: Shape, table: pricing_mod.
     def amount(per_call: float | None) -> str:
         return money(_monthly(per_call, shape) if monthly else _per_1k(per_call))
 
+    if not jobs and old:
+        return st.panel([*_old_model_rows(old, old_hidden, st, show_all),
+                         ("No OpenAI or Anthropic SDK calls in Python or JavaScript, so there is no price to show.", ())],
+                        title=f"Throttle scan: {_display(path)}")
     if not jobs:
         rows: list[Any] = [
             (f"No OpenAI or Anthropic calls found in {_display(path)}.", ()),
@@ -782,7 +837,7 @@ def render(path: str, jobs: Sequence[JobCost], shape: Shape, table: pricing_mod.
     priced = sorted((j for j in counted if j.priced), key=lambda j: -(j.per_call_usd or 0.0))
     shown = priced if show_all else priced[:MAX_ROWS]
 
-    rows = _move_rows(counted, shape, st)
+    rows = _old_model_rows(old, old_hidden, st, show_all) + _move_rows(counted, shape, st)
     if shown:
         rows += [st.bold(row("JOB", "MODEL", cost_head, "CHANGE" if show_cut else "")), ""]
     for j in shown:
@@ -845,7 +900,7 @@ def render(path: str, jobs: Sequence[JobCost], shape: Shape, table: pricing_mod.
     if runtime and not shape.runtime_model:
         providers = [j.site.provider for j in runtime]
         example = ("claude-sonnet-5-5" if providers.count(records.PROVIDER_ANTHROPIC)
-                   > providers.count(records.PROVIDER_OPENAI) else "gpt-4o")
+                   > providers.count(records.PROVIDER_OPENAI) else "gpt-6-luna")
         rows.append((f"{len(runtime)} of {summary['counted']} set the model at runtime. To price them, rerun "
                      f"with the model you use, for example --model {example}.", ()))
     rows.append("")
@@ -926,6 +981,16 @@ def _calls_per_day(value: str) -> int:
     return parsed
 
 
+def _days(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a whole number of days") from exc
+    if not 0 <= parsed <= 3650:
+        raise argparse.ArgumentTypeError("must be between 0 and 3650")
+    return parsed
+
+
 def _model_name(value: str) -> str:
     name = value.strip()
     if not name or len(name) > 100 or any(ch.isspace() for ch in name):
@@ -959,11 +1024,74 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--to", type=_model_name, default=None, metavar="NAME",
                         help="check your settings against this model before you switch, e.g. gpt-6-luna "
                              "(default: the replacement named by the provider when a model is shutting down)")
+    parser.add_argument("--check", action="store_true",
+                        help="for CI: exit 1 when app code names a model that is shut down or shuts down soon, or a call "
+                             "uses a setting its model rejects")
+    parser.add_argument("--within", type=_days, default=CHECK_DAYS, metavar="DAYS",
+                        help=f"with --check, how soon counts as soon (default {CHECK_DAYS})")
     parser.add_argument("--all", action="store_true",
                         help="include tests, examples and evals, and list every row")
     parser.add_argument("--prices", type=Path, default=None, metavar="FILE",
                         help="JSON price file that adds or replaces prices (labelled ASSUMED)")
     parser.add_argument("--json", action="store_true", help=f"print JSON ({SCHEMA}) instead of the table")
+
+
+def check(jobs: Sequence[JobCost], old: Sequence[mentions.Mention], shape: Shape, within: int,
+          today: date | None = None) -> list[tuple[str, int, str]]:
+    """What ``--check`` fails on, as (path, line, reason): a line that names a
+    model shut down or shutting down within ``within`` days, and a call with a
+    setting its model rejects. In a file that lists models, only calls count."""
+    today = today or date.today()
+
+    def gone(model: str, day: str, replacement: str | None) -> str:
+        verb = "shut" if date.fromisoformat(day) < today else "shuts"
+        then = mentions.living(replacement)
+        return f"{model} {verb} down {_day(day)}." + (f" The provider names {then} instead." if then else "")
+
+    found: dict[tuple[str, int], str] = {}
+
+    def add(place: tuple[str, int], why: str) -> None:
+        found[place] = f"{found[place]} {why}" if place in found else why
+
+    for m in mentions.due(old, today, within):
+        add((m.path, m.line), gone(m.model, m.shutdown_date, m.replacement))
+    lists = {m.path for m in old if m.others}
+    for j in jobs:
+        place, model = (j.site.path, j.site.line), j.model or ""
+        ending = _shutdown(j)
+        if (ending and j.site.path in lists and j.model_source != SOURCE_FLAG
+                and (date.fromisoformat(ending[0]) - today).days <= within):
+            add(place, gone(model, *ending))
+        move = move_for(j, shape.move_to)
+        if move and move[1] and (shape.move_to or move[0] == model):
+            fixes = " ".join(f"{p.setting}: {p.fix}" for p in move[1])
+            add(place, f"{move[0]} rejects settings here. {fixes}")
+    return [(path, line, why) for (path, line), why in sorted(found.items())]
+
+
+def report_check(failures: Sequence[tuple[str, int, str]], root: Path, within: int, *, annotate: bool,
+                 lists: Sequence[mentions.Mention] = ()) -> int:
+    """Say why the check failed. In GitHub Actions, mark the lines on the pull request too."""
+    if lists:
+        print(f"\nNot checked, because {'it lists' if len(lists) == 1 else 'they list'} many models: "
+              + ", ".join(m.path for m in lists), file=sys.stderr)
+    if not failures:
+        print(f"\nCheck passed: scan found no line using a model that shuts down within {_plural(within, 'day')}.", file=sys.stderr)
+        return EXIT_OK
+    print(f"\nCheck failed: {_plural(len(failures), 'line')} to change.", file=sys.stderr)
+    for path, line, why in failures:
+        print(f"  {path}:{line}  {why}", file=sys.stderr)
+    if annotate and os.environ.get("GITHUB_ACTIONS") == "true":
+        def escape(text: str) -> str:
+            return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+        base = Path(os.environ.get("GITHUB_WORKSPACE") or ".").resolve()
+        here = root.resolve()
+        prefix = here.relative_to(base).as_posix() + "/" if here != base and here.is_relative_to(base) else ""
+        for path, line, why in failures[:10]:   # GitHub shows ten per step
+            file = escape(prefix + path).replace(":", "%3A").replace(",", "%2C")
+            print(f"::error file={file},line={line},title=Throttle::{escape(why)}")
+    return EXIT_FOUND
 
 
 def handle(args: argparse.Namespace) -> int:
@@ -991,11 +1119,20 @@ def handle(args: argparse.Namespace) -> int:
     )
     show_all = bool(getattr(args, "all", False))
     jobs = run_scan(root, shape, table, include_all=show_all)
+    every = mentions.find(root)
+    old = counted_mentions(every, jobs, show_all)
     if appfeed.wanted():
-        args.app = {"result": appfeed.scan_result(to_json(args.path, jobs, shape, table), table),
+        args.app = {"result": appfeed.scan_result(to_json(args.path, jobs, shape, table, old), table),
                     "project": root.resolve().name}
     if args.json:
-        print(json.dumps(to_json(args.path, jobs, shape, table), indent=2))
+        print(json.dumps(to_json(args.path, jobs, shape, table, old), indent=2))
     else:
-        print(render(args.path, jobs, shape, table, show_all=show_all))
-    return EXIT_OK
+        print(render(args.path, jobs, shape, table, show_all=show_all, old=old, old_hidden=len(every) - len(old)))
+    if not getattr(args, "check", False):
+        return EXIT_OK
+    within = getattr(args, "within", CHECK_DAYS)
+    if not show_all:   # the report falls back to tests when there is no app code; a build must not
+        old = [m for m in old if m.where == WHERE_APP]
+        jobs = [j for j in jobs if j.where == WHERE_APP]
+    return report_check(check(jobs, old, shape, within), root, within, annotate=not args.json,
+                        lists=[m for m in old if m.others])

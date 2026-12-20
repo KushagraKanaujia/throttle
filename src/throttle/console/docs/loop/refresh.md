@@ -5,7 +5,7 @@
 ```bash
 throttle refresh --current qwen72b@vllm --new-label qwen3-72b@vllm \
     --new-url http://gpu-box:8001/v1 --new-model Qwen/Qwen3-72B \
-    --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+    --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 ```
 
 1. For each kind of work with a saved eval set for `--current`, the same requests are sent to the new model.

@@ -33,6 +33,7 @@ from typing import Any, Mapping, Sequence
 import httpx
 
 from . import judge as judge_mod
+from . import moves
 from . import pricing as pricing_mod
 from . import records
 from . import scan as scan_mod
@@ -202,7 +203,12 @@ async def _post(client: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Res
 async def call_openai(client: httpx.AsyncClient, url: str, model: str, system: str | None, user: str, *,
                       api_key: str | None, max_tokens: int, wants_json: bool, timeout: float) -> Answer:
     messages = ([{"role": "system", "content": system}] if system is not None else []) + [{"role": "user", "content": user}]
-    body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": 0}
+    body: dict[str, Any] = {"model": model, "messages": messages}
+    if "api.openai.com" in url:   # OpenAI's newer models refuse max_tokens and temperature
+        # GPT-5.6 and GPT-6 think first, and the thinking counts toward the limit.
+        body["max_completion_tokens"] = max(max_tokens, 4096) if model in moves.RULES else max_tokens
+    else:
+        body.update(max_tokens=max_tokens, temperature=0)
     if wants_json:
         body["response_format"] = {"type": "json_object"}
     headers = {"content-type": "application/json"}
@@ -228,6 +234,8 @@ async def call_anthropic(client: httpx.AsyncClient, url: str, model: str, system
     target = base if base.endswith("/v1/messages") else (base[:-3] if base.endswith("/v1") else base) + "/v1/messages"
     body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "temperature": 0,
                             "messages": [{"role": "user", "content": user}]}
+    if model in moves.RULES:   # Claude 5.5 models answer 400 to any temperature
+        del body["temperature"]
     if system is not None:
         body["system"] = system
     headers = {"content-type": "application/json", "anthropic-version": ANTHROPIC_VERSION}

@@ -10,7 +10,7 @@ It reads saved eval runs only. It makes no model calls and no network calls.
 
 ```bash
 throttle shadow --candidate qwen --url http://gpu:8000/v1 --model Qwen/Qwen2.5-7B-Instruct
-throttle eval --candidate qwen --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+throttle eval --candidate qwen --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 throttle confidence --candidate qwen
 ```
 

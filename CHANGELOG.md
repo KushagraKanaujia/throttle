@@ -4,11 +4,22 @@ All notable changes to Throttle will be documented in this file.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-19
+
+See the [0.9.2 release notes](docs/releases/0.9.2.md).
+
 ### Added
 - If the Throttle desktop app is on your computer, finished checks show up in it. Without the app, and in CI, nothing is saved. Set `THROTTLE_APP=off` to stop it.
+- `throttle scan` lists the lines that name an OpenAI or Anthropic model with a shutdown date, in any common language and in config files, with the date and the provider's replacement. It shows the path, the line number and the model name, never the line itself.
+- `throttle scan --check` fails a build when app code names a model that is shut down or shuts down within 60 days (`--within N` changes that). In GitHub Actions it marks the first ten lines on the pull request.
+- Shutdown dates for OpenAI's speech, audio, realtime, image, video and transcription models, such as `tts-1` (January 6, 2027) and `whisper-1` (February 26, 2027). The list now has 164 models.
 - `throttle scan` lists the settings your replacement model rejects, with the line and the fix. For example, `gpt-6-luna` refuses tools on Chat Completions unless `reasoning_effort` is `none`, and `claude-sonnet-5-5` refuses `temperature`. Pick a model yourself with `--to`. It reads your code, needs no API key and calls no model.
 
+### Changed
+- The docs and `throttle scan` suggest `gpt-6-sol` as the judge. They used to suggest `gpt-4.1`, which shuts down on January 14, 2027.
+
 ### Fixed
+- `throttle eval`, `firstlook` and `toolcheck` no longer send a temperature to Claude 5.5 models, which refuse it. Judges from the GPT-5.6 and GPT-6 families get low reasoning effort and room to finish.
 - Shutdown warnings now cover `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini`, which OpenAI shuts down on January 14, 2027. Only the dated names were listed before.
 - `throttle scan` no longer suggests a model that has a published shutdown date.
 

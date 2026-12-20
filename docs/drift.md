@@ -17,7 +17,7 @@ then tells you if anything got worse.
 ## 1. Save a replay set
 
 ```bash
-throttle eval --candidate qwen2.5-72b@vllm --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+throttle eval --candidate qwen2.5-72b@vllm --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 throttle drift save nightly --candidate qwen2.5-72b@vllm \
   --candidate-url http://gpu-box:8000/v1 --candidate-target vllm
 ```
@@ -68,7 +68,7 @@ Throttle treats each new value as a change and reruns once (with
 ## 3. Rerun and compare
 
 ```bash
-throttle drift run nightly --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+throttle drift run nightly --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 throttle drift run nightly --if-changed --no-judge   # checks only, only after a change
 ```
 

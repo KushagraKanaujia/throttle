@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "throttle-pro"
-version = "0.9.1"
+version = "0.9.2"
 description = "Switch AI models without breaking your agent. Replay the same requests on a new model and see every wrong tool call before you ship."
 keywords = ["llm", "openai", "anthropic", "regression-testing", "ai-agents", "tool-calling", "model-migration", "ci", "llm-evaluation", "llm-judge", "vllm", "sglang", "ollama", "model-routing"]
 readme = "README.md"
