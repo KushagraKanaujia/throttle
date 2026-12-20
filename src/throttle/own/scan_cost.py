@@ -40,11 +40,12 @@ import math
 import re
 import sys
 from dataclasses import dataclass, field
+from datetime import date
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Sequence
 
-from . import appfeed
+from . import appfeed, moves
 from . import pricing as pricing_mod
 from . import records
 from . import scan as scan_mod
@@ -304,6 +305,8 @@ class Shape:
     tokens_out_given: bool = False
     # --model: price every job whose model is set at run time as this model
     runtime_model: str | None = None
+    # --to: check settings against this model instead of the provider's replacement
+    move_to: str | None = None
 
     @property
     def calls_per_month(self) -> int | None:
@@ -346,11 +349,11 @@ def _lookup(table: pricing_mod.PriceTable, model: str, provider: str) -> pricing
 
 
 @lru_cache(maxsize=1)
-def _ending() -> frozenset[tuple[str, str]]:
-    """Models with a published shutdown date. Never worth moving to."""
+def _ending() -> dict[tuple[str, str], tuple[str, str]]:
+    """Models with a published shutdown date: (date, the replacement their provider names)."""
     from .drift import load_deprecations  # imported here: drift loads the HTTP client
 
-    return frozenset((e["provider"], e["model"].lower()) for e in load_deprecations())
+    return {(e["provider"], e["model"].lower()): (e["shutdown_date"], e.get("replacement") or "") for e in load_deprecations()}
 
 
 def cost_job(site: scan_mod.CallSite, table: pricing_mod.PriceTable, shape: Shape) -> JobCost:
@@ -379,6 +382,22 @@ def cost_job(site: scan_mod.CallSite, table: pricing_mod.PriceTable, shape: Shap
     candidates = pick_candidates(price, lasting, shape.tokens_in, tokens_out)
     return JobCost(site, STATUS_PRICED, tokens_out, capped, price, cost, candidates, model=model,
                    model_source=source, where=place)
+
+
+def _shutdown(job: JobCost) -> tuple[str, str] | None:
+    return _ending().get((job.price.provider if job.price else job.site.provider, (job.model or "").lower()))
+
+
+def move_for(job: JobCost, to: str | None = None) -> tuple[str, list[moves.Problem]] | None:
+    """The model this call is headed for and the settings that model rejects:
+    ``to`` when given, else the provider's replacement when the current model is
+    shutting down, else the current model itself. None when there are no rules."""
+    model = job.model or ""
+    if "/" in model:   # a router such as OpenRouter decides which settings pass
+        return None
+    target = to or (_shutdown(job) or ("", ""))[1] or model
+    problems = moves.check(job.site, target)
+    return None if problems is None else (target, problems)
 
 
 def mark_counted(jobs: Sequence[JobCost], include_all: bool) -> None:
@@ -529,6 +548,7 @@ def to_json(path: str, jobs: Sequence[JobCost], shape: Shape, table: pricing_mod
             "per_1k_calls_usd": _round(_per_1k(j.per_call_usd)),
             "monthly_usd": _round(_monthly(j.per_call_usd, shape)),
             "candidates": candidates,
+            "move": moves.to_json(*move) if (move := move_for(j, shape.move_to)) else None,
         })
     summary = summarize(jobs, shape)
     for key in ("per_1k_calls_usd", "first_candidates_per_1k_calls_usd", "monthly_usd",
@@ -686,6 +706,38 @@ NOT_FOUND = ("Not found by scan: calls through your own wrapper, another SDK or 
              "'throttle capture' records those from real traffic.")
 
 
+def _move_rows(counted: Sequence[JobCost], shape: Shape, st: Any) -> list[Any]:
+    """Settings to change before a switch, one block per call."""
+    found = [(j, *m) for j in counted if (m := move_for(j, shape.move_to))]
+    broken = [(j, to, problems) for j, to, problems in found if problems]
+    if not broken:
+        if shape.move_to:
+            checked = f"{_plural(len(found), 'direct call')} checked" if found else "No direct call could be checked"
+            return [(f"Moving to {shape.move_to}: {checked}"
+                     + (", no setting found that it rejects." if found else "."), ("1",)), ""]
+        return []
+    inner = st.columns if st.narrow else st.width - 4
+    rows: list[Any] = [("Change these before you switch. The new model rejects them.", ("1",)), ""]
+    for j, to, problems in broken:
+        rows.append(st.bold(_fit_left(j.site.location, inner)))
+        gone = _shutdown(j)
+        name = j.model or "The model set at runtime"
+        if gone:
+            day = date.fromisoformat(gone[0])
+            verb = "shut" if day < date.today() else "shuts"
+            rows.append((f"{name} {verb} down {day:%B} {day.day}, {day.year}. Moving to {to}.", ()))
+        else:
+            rows.append((f"Already on {to}." if to == j.model else f"Moving from {name} to {to}.", ()))
+        for p in problems:
+            rows += ["  " + st.accent(line) if i == 0 else "  " + line
+                     for i, line in enumerate(st.wrap(f"{p.setting}: {p.fix}", inner - 2))]
+            rows += ["  " + st.dim(line) for line in st.wrap(p.why, inner - 2)]
+        rows.append("")
+    rows.append((f"From the providers' own pages, checked {moves.CHECKED}. This reads your code. It does not "
+                 "call the model.", ()))
+    return [*rows, ""]
+
+
 def render(path: str, jobs: Sequence[JobCost], shape: Shape, table: pricing_mod.PriceTable, *,
            show_all: bool = False) -> str:
     from .. import style as style_mod
@@ -730,7 +782,7 @@ def render(path: str, jobs: Sequence[JobCost], shape: Shape, table: pricing_mod.
     priced = sorted((j for j in counted if j.priced), key=lambda j: -(j.per_call_usd or 0.0))
     shown = priced if show_all else priced[:MAX_ROWS]
 
-    rows = []
+    rows = _move_rows(counted, shape, st)
     if shown:
         rows += [st.bold(row("JOB", "MODEL", cost_head, "CHANGE" if show_cut else "")), ""]
     for j in shown:
@@ -904,6 +956,9 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--model", type=_model_name, default=None, metavar="NAME",
                         help="price every call whose model is set at runtime as NAME (overrides a default "
                              "written in the code)")
+    parser.add_argument("--to", type=_model_name, default=None, metavar="NAME",
+                        help="check your settings against this model before you switch, e.g. gpt-6-luna "
+                             "(default: the replacement named by the provider when a model is shutting down)")
     parser.add_argument("--all", action="store_true",
                         help="include tests, examples and evals, and list every row")
     parser.add_argument("--prices", type=Path, default=None, metavar="FILE",
@@ -913,6 +968,10 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
 
 def handle(args: argparse.Namespace) -> int:
     root = Path(args.path).expanduser()
+    move_to = getattr(args, "to", None)
+    if move_to and move_to not in moves.RULES:
+        print(f"throttle scan: no settings rules for {move_to} yet. --to knows: {', '.join(moves.RULES)}", file=sys.stderr)
+        return EXIT_USAGE
     if not root.is_dir():
         print(f"throttle scan: {args.path} is not a folder", file=sys.stderr)
         return EXIT_USAGE
@@ -928,6 +987,7 @@ def handle(args: argparse.Namespace) -> int:
         tokens_in_given=args.tokens_in is not None,
         tokens_out_given=args.tokens_out is not None,
         runtime_model=getattr(args, "model", None),
+        move_to=move_to,
     )
     show_all = bool(getattr(args, "all", False))
     jobs = run_scan(root, shape, table, include_all=show_all)

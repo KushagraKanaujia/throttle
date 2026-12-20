@@ -135,6 +135,8 @@ throttle demo
 
 `scan` lists each AI call with an estimated cost, offline. `--json` uses `throttle.own.scan/1`.
 
+After 0.9.1, `scan` also lists the settings your replacement model rejects, with the line and the fix. `gpt-6-luna`, for example, refuses tools on Chat Completions unless `reasoning_effort` is `none`. Pick the model with `--to`. [What it checks](docs/workflow.md#settings-the-new-model-rejects).
+
 ## Docs
 
 [Test tool calls and routes](docs/impact.md) · [Full workflow](docs/workflow.md) · [Output contracts](docs/contract.md) · [Drift](docs/drift.md) · [Confidence](docs/confidence.md) · [Serving benchmarks](docs/workflow.md#serving-your-own-model) · [Measured results](docs/workflow.md#receipts) · [Changelog](CHANGELOG.md)
