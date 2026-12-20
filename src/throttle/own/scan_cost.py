@@ -40,9 +40,11 @@ import math
 import re
 import sys
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Sequence
 
+from . import appfeed
 from . import pricing as pricing_mod
 from . import records
 from . import scan as scan_mod
@@ -343,6 +345,14 @@ def _lookup(table: pricing_mod.PriceTable, model: str, provider: str) -> pricing
     return None
 
 
+@lru_cache(maxsize=1)
+def _ending() -> frozenset[tuple[str, str]]:
+    """Models with a published shutdown date. Never worth moving to."""
+    from .drift import load_deprecations  # imported here: drift loads the HTTP client
+
+    return frozenset((e["provider"], e["model"].lower()) for e in load_deprecations())
+
+
 def cost_job(site: scan_mod.CallSite, table: pricing_mod.PriceTable, shape: Shape) -> JobCost:
     tokens_out = shape.tokens_out
     capped = False
@@ -364,7 +374,9 @@ def cost_job(site: scan_mod.CallSite, table: pricing_mod.PriceTable, shape: Shap
     if cost is None:
         return JobCost(site, STATUS_UNPRICED, tokens_out, capped, price, model=model, model_source=source,
                        where=place)
-    candidates = pick_candidates(price, table, shape.tokens_in, tokens_out)
+    ending = _ending()
+    lasting = [p for p in table if (p.provider, p.model.lower()) not in ending]
+    candidates = pick_candidates(price, lasting, shape.tokens_in, tokens_out)
     return JobCost(site, STATUS_PRICED, tokens_out, capped, price, cost, candidates, model=model,
                    model_source=source, where=place)
 
@@ -919,6 +931,9 @@ def handle(args: argparse.Namespace) -> int:
     )
     show_all = bool(getattr(args, "all", False))
     jobs = run_scan(root, shape, table, include_all=show_all)
+    if appfeed.wanted():
+        args.app = {"result": appfeed.scan_result(to_json(args.path, jobs, shape, table), table),
+                    "project": root.resolve().name}
     if args.json:
         print(json.dumps(to_json(args.path, jobs, shape, table), indent=2))
     else:

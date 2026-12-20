@@ -4,6 +4,13 @@ All notable changes to Throttle will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- If the Throttle desktop app is on your computer, finished checks show up in it. Without the app, and in CI, nothing is saved. Set `THROTTLE_APP=off` to stop it.
+
+### Fixed
+- Shutdown warnings now cover `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini`, which OpenAI shuts down on January 14, 2027. Only the dated names were listed before.
+- `throttle scan` no longer suggests a model that has a published shutdown date.
+
 ## [0.9.1] - 2026-12-19
 
 See the [0.9.1 release notes](docs/releases/0.9.1.md).
