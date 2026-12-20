@@ -14,7 +14,10 @@ from __future__ import annotations
 import argparse
 import importlib
 import importlib.util
+import time
 from types import ModuleType
+
+from . import appfeed
 
 # command name -> module path. Order is the order shown in --help.
 STAGES: dict[str, str] = {
@@ -86,4 +89,8 @@ def commands() -> set[str]:
 
 def dispatch(args: argparse.Namespace) -> int:
     module = _available()[args.command]
-    return int(module.handle(args))
+    started = time.monotonic()
+    code = int(module.handle(args))
+    # A command can leave details for the desktop app in args.app: result, project and source.
+    appfeed.save(args.command, code, ms=round((time.monotonic() - started) * 1000), **getattr(args, "app", {}))
+    return code

@@ -13,6 +13,7 @@ import pytest
 
 from throttle.cli import GETTING_STARTED, HELP_ORDER, build_parser, main
 from throttle.own import pricing, scan, scan_cost
+from throttle.own.drift import load_deprecations
 from throttle.own.scan_cost import (
     MIN_CUT, SCHEMA, STATUS_PRICED, STATUS_RUNTIME, STATUS_UNKNOWN, Shape, WHY_FAMILY, WHY_OTHER,
     WHY_OTHER_ALONE, WHY_PROVIDER, family, per_call_usd, pick_candidates,
@@ -480,7 +481,7 @@ def test_end_to_end_on_a_python_and_js_repo_offline_and_writes_nothing(tmp_path,
     flat = flatten(out)
     for needed in ("JOB", "MODEL", "$ / 1K CALLS", "CHANGE",
                    "ticket-triage", "app/classify.py:8", "claude-sonnet-4-5",
-                   "summarize", "app/summarize.py:7", "gpt-4o*", "gpt-4o-mini",
+                   "summarize", "app/summarize.py:7", "gpt-4o*", "gpt-6.1-terra",
                    "extractInvoice", "web/src/extract.ts:6", "gpt-4.1",
                    "chat", "web/src/chat.js:6", "claude-opus-4-5",
                    "cheaper at list price, UNTESTED on your traffic.",
@@ -497,11 +498,11 @@ def test_end_to_end_on_a_python_and_js_repo_offline_and_writes_nothing(tmp_path,
                    "throttle capture", "export OPENAI_BASE_URL=http://127.0.0.1:8790/v1",
                    # the costliest job is chat (claude-opus-4-5); its first pick is a Claude model
                    "throttle shadow --candidate-url https://api.anthropic.com/v1 \\ "
-                   "--api-key-env ANTHROPIC_API_KEY \\ --candidate-model claude-sonnet-4-5 --label claude-sonnet-4-5",
+                   "--api-key-env ANTHROPIC_API_KEY \\ --candidate-model claude-haiku-4-5 --label claude-haiku-4-5",
                    "That is Anthropic's OpenAI-compatible endpoint, offered for testing.",
                    # the code calls OpenAI too, so the judge is the OpenAI one
-                   "throttle eval --candidate claude-sonnet-4-5 \\ --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY",
-                   "throttle report --candidate claude-sonnet-4-5 \\ --candidate-model claude-sonnet-4-5"):
+                   "throttle eval --candidate claude-haiku-4-5 \\ --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY",
+                   "throttle report --candidate claude-haiku-4-5 \\ --candidate-model claude-haiku-4-5"):
         assert needed in flat, needed
     # never a quality claim, never an em dash
     lowered = flat.lower()
@@ -851,3 +852,13 @@ def test_tier_and_version_reads_names() -> None:
     assert scan_cost.tier_and_version(price("gpt-5.4-mini")) == (("openai", "gpt-mini"), (5, 4))
     assert scan_cost.tier_and_version(price("o3")) == (("openai", "o"), (3,))
     assert scan_cost.tier_and_version(price("claude-x", "anthropic")) is None
+
+
+def test_scan_never_suggests_a_model_with_a_shutdown_date(tmp_path, capsys) -> None:
+    models = ["gpt-4.1", "gpt-4o", "gpt-4o-mini", "gpt-5.1", "claude-opus-4-5", "claude-sonnet-4-5"]
+    (tmp_path / "a.py").write_text("\n".join(
+        f"def f{i}():\n    return client.chat.completions.create(model={m!r}, messages=[])" for i, m in enumerate(models)))
+    _, out, _ = run(capsys, str(tmp_path), "--json")
+    picks = {(c["provider"], c["model"]) for j in json.loads(out)["jobs"] for c in j["candidates"]}
+    ending = {(e["provider"], e["model"]) for e in load_deprecations()}
+    assert picks and not picks & ending

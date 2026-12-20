@@ -296,6 +296,7 @@ def handle(args: argparse.Namespace) -> int:
         print(f"throttle impact: {message}", file=sys.stderr)
         return 2
     doc["demo"] = args.demo
+    args.app = {"result": doc, "source": args.file.name if args.file else None}
     if args.json:
         print(json.dumps(doc, indent=2))
     else:

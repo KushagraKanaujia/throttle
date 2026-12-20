@@ -535,6 +535,11 @@ could have charged.
   There is no Throttle server.
 - **The CLI.** Workloads, shadow, eval, report, route and refresh run where
   you run them. Data stays in `~/.throttle/own` (or `$THROTTLE_OWN_DIR`).
+- **The desktop app, if you install it.** Finished checks are also saved in
+  `~/.throttle/app`, where the app reads them. They hold case IDs, tool,
+  argument and model names, file paths and prices, never prompts, answers,
+  argument values or keys. Nothing is saved without the app or in CI, and
+  `THROTTLE_APP=off` stops it.
 
 **What leaves your infra.**
 
