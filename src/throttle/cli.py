@@ -107,7 +107,7 @@ Compare answers on your own traffic (optional):
        throttle shadow --candidate-url http://gpu-box:8000/v1 --candidate-model M --label NAME
 
   4. Eval: is it as good, per kind of job (pairwise judge, both orders, 95% CIs):
-       throttle eval --candidate NAME --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+       throttle eval --candidate NAME --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 
   5. Report: what can move and what it saves. MOVE / KEEP ON API / NEEDS
      FINETUNE / NEEDS MORE DATA. Savings need a measured check of the server:

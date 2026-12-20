@@ -19,6 +19,18 @@ The table lists the priced calls, most expensive first, up to 15 (`--all` lists 
 
 Calls in tests, specs, examples, evals and benchmarks (`tests/`, `__tests__/`, `*.test.ts`, `test_*.py`, `examples/`, `evals/` and similar) are left out of the totals and counted on one line. `--all` puts them back. When every call is in one of them, they are all counted.
 
+## Models that are shutting down
+
+Scan also lists the lines that name a model with a published shutdown date, with the date and the replacement the provider names. This part reads more than Python and JavaScript: Go, Java, Kotlin, Swift, C#, Ruby, PHP, Rust, and config files such as YAML, TOML, Dockerfiles and `.env`. It shows the path, line and model name, never the line itself.
+
+To stop old names coming back, add the check to CI. It exits 1 when app code names a model that is shut down or shuts down within 60 days (`--within N` changes that):
+
+```bash
+throttle scan . --check
+```
+
+Dates are for the provider's own API, not Azure, Bedrock or Vertex. Needs Throttle 0.9.2 or later.
+
 ## What the numbers are
 
 Every dollar figure is an **ESTIMATE**: list price times a token count per call.
@@ -47,7 +59,7 @@ All comparisons are list cost per call at the token counts above. A model must c
 - **A model that is not in the price table**, such as a fine-tune, a deployment name, another provider's model or an older model the price page no longer lists. It is listed by name. Add a price with `--prices FILE`.
 - **Calls through your own wrapper, another SDK or an agent framework.** They are not found. `throttle capture` sees them on real traffic.
 
-When nothing is found, scan says what it looks for and exits 0.
+When nothing is found, scan says what it looks for and exits 0. Only `--check` can exit 1.
 
 ## Prove it on your own traffic
 
@@ -59,7 +71,7 @@ export ANTHROPIC_BASE_URL=http://127.0.0.1:8790
 # after real traffic has gone through
 throttle shadow --candidate-url https://api.openai.com/v1 \
     --api-key-env OPENAI_API_KEY --candidate-model gpt-4o-mini --label gpt-4o-mini
-throttle eval --candidate gpt-4o-mini --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+throttle eval --candidate gpt-4o-mini --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 throttle report --candidate gpt-4o-mini --candidate-model gpt-4o-mini
 ```
 
@@ -67,4 +79,4 @@ Scan prints these commands with its own first pick filled in. When the pick is a
 
 ## For tools
 
-`throttle scan . --json` prints the same data as JSON with `"schema": "throttle.own.scan/1"`: the assumptions, a summary, one entry per call, tests and examples included with `"counted": false` (with `status` `priced`, `model_set_at_runtime`, `model_not_in_price_table` or `not_priced_at_this_size`) and each candidate with `"status": "UNTESTED"`.
+`throttle scan . --json` prints the same data as JSON with `"schema": "throttle.own.scan/1"`: the assumptions, a summary, one entry per call, tests and examples included with `"counted": false` (with `status` `priced`, `model_set_at_runtime`, `model_not_in_price_table` or `not_priced_at_this_size`) and each candidate with `"status": "UNTESTED"`. `old_models` holds the lines that name a model with a shutdown date.

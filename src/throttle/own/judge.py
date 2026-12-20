@@ -168,6 +168,20 @@ class JudgeConfig:
     max_tokens: int = 1024
     timeout: float = 120.0
 
+    @property
+    def rules(self) -> Any:
+        """What this model refuses (see :mod:`throttle.own.moves`), on the providers' own API only."""
+        from . import moves
+
+        own_api = self.provider == records.PROVIDER_ANTHROPIC or "api.openai.com" in self.url
+        return moves.RULES.get(self.model) if own_api else None
+
+    @property
+    def output_limit(self) -> int:
+        """Newer OpenAI models think before they answer, and the thinking counts toward the limit."""
+        thinks = self.provider == records.PROVIDER_OPENAI and self.rules is not None
+        return max(self.max_tokens, 4096) if thinks else self.max_tokens
+
 
 def pricing_for(provider: str, model: str) -> Callable[[records.Usage], float | None] | None:
     """A USD price function from ``throttle.own.pricing`` when that module
@@ -301,6 +315,8 @@ async def _call(client: httpx.AsyncClient, config: JudgeConfig, prompt: str) -> 
             "model": config.model, "max_tokens": config.max_tokens, "temperature": 0,
             "system": JUDGE_SYSTEM, "messages": [{"role": "user", "content": prompt}],
         }
+        if config.rules is not None:   # Claude 5.5 models answer 400 to any temperature
+            del body["temperature"]
         response = await client.post(config.url, json=body, headers=headers, timeout=config.timeout)
         if response.status_code != 200:
             return None, None
@@ -316,7 +332,9 @@ async def _call(client: httpx.AsyncClient, config: JudgeConfig, prompt: str) -> 
     }
     if "api.openai.com" in config.url:
         # Reasoning models reject max_tokens and any temperature but the default.
-        body["max_completion_tokens"] = config.max_tokens
+        body["max_completion_tokens"] = config.output_limit
+        if config.rules is not None:
+            body["reasoning_effort"] = "low"
     else:
         body["max_tokens"] = config.max_tokens
         body["temperature"] = 0
@@ -354,7 +372,7 @@ async def judge_pair(
     prompt = build_prompt(prompt_messages, answer_a, answer_b, rubric)
     reserved = 0.0
     if budget is not None:
-        reserved = budget.reserve(budget.worst_case(len(JUDGE_SYSTEM) + len(prompt), config.max_tokens))
+        reserved = budget.reserve(budget.worst_case(len(JUDGE_SYSTEM) + len(prompt), config.output_limit))
     usage: records.Usage | None = None
     try:
         text, usage = await _call(client, config, prompt)

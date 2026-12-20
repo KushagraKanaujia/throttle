@@ -96,7 +96,7 @@ judge calls per pair before raising `--per-type`.
 
 ```sh
 export OPENAI_API_KEY=...
-throttle eval --candidate qwen72b@vllm --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+throttle eval --candidate qwen72b@vllm --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 ```
 
 For each kind of work, Throttle compares your model's answers with the API
@@ -205,7 +205,7 @@ When a new open model comes out, rerun the same saved eval sets on it:
 ```sh
 throttle refresh --current qwen72b@vllm --new-label qwen3-72b@vllm \
     --new-url http://gpu-box:8001/v1 --new-model Qwen/Qwen3-72B \
-    --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+    --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 ```
 
 It compares the new model with the API model and with the model you run now,
@@ -296,7 +296,7 @@ call, one call to your model and two judge calls per input, on your keys.
 ```sh
 throttle jobs scan                       # list the AI calls in the code
 throttle jobs sync --repo .              # apply the code to the job list (run on merge to main)
-throttle jobs eval --repo . --candidate qwen72b@vllm --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+throttle jobs eval --repo . --candidate qwen72b@vllm --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 throttle jobs approve JOB --candidate qwen72b@vllm --url http://gpu-box:8000/v1 --model Qwen/Qwen2.5-72B-Instruct
 throttle jobs list | log JOB | undo JOB | pin JOB | unpin JOB | lessons
 ```
@@ -346,6 +346,40 @@ Vercel AI SDK (`generateText`, `streamText`, `generateObject`,
 `streamObject`). It reads prompts that are literals, f-strings, template
 literals, `+` of strings, `.format()`, or a name set to one of those in the
 same function or file.
+
+### Old model names, in any language
+
+A model name often sits outside the call: in a constant, a YAML file, a
+Dockerfile, or a service written in Go or Java. `throttle scan` lists the lines
+that name an OpenAI or Anthropic model with a published shutdown date, with the
+date and the model the provider names instead. That includes speech, audio, image
+and transcription models such as `whisper-1` and `tts-1`.
+
+It reads Python, JavaScript, TypeScript, Go, Java, Kotlin, Swift, C#, Ruby, PHP,
+Rust and other source files, plus YAML, TOML, JSON, Terraform, Dockerfiles and
+`.env` files. It prints the path, the line number and the model name, and never
+the line itself.
+
+It leaves out comments, docs, comparisons, price tables, database migrations, and
+code that calls Azure, Bedrock or Vertex, because those services set their own
+dates. Router names such as `openai/gpt-4o` are left out too. A code file that
+names four or more old models (ten in a config file) is a list of models, so it is
+shown as one line. Tests and examples need `--all`.
+
+It looks for exact names. A name your code builds from parts, or reads from a
+database, is not found.
+
+### Fail the build on an old model
+
+```yaml
+- run: uvx --from throttle-pro throttle scan . --check
+```
+
+It exits 1 when app code names a model that is shut down or shuts down within 60
+days, or when a call uses a setting its own model rejects. Change the number of
+days with `--within 30`. In GitHub Actions, the first ten lines are marked on the
+pull request. It needs no API key. A file that lists many models is named in the
+output and does not fail the check. A path or usage mistake exits 2.
 
 ### Settings the new model rejects
 
@@ -479,7 +513,7 @@ throttle drift check-models nightly
 
 # 3. Rerun the same items, only if a model changed. Exit 8 on a regression.
 throttle drift run nightly --if-changed \
-  --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+  --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 ```
 
 It alerts when a verdict falls, a check's pass rate drops below the saved

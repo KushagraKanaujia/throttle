@@ -45,6 +45,7 @@ def scan_result(doc: Mapping[str, Any], table: Any, today: date | None = None) -
     ``next`` is the model to test first: the provider's own replacement for a
     model that is shutting down, else the scan's first cheaper pick."""
     from .drift import load_deprecations
+    from .mentions import living
     from .scan_cost import per_call_usd
 
     entries = load_deprecations()
@@ -68,7 +69,9 @@ def scan_result(doc: Mapping[str, Any], table: Any, today: date | None = None) -
             "next": then, "move": job.get("move"),
             "shutdown": gone and {"date": gone["shutdown_date"], "replacement": gone.get("replacement")},
         })
-    return {"schema": doc["schema"], "calls_found": len(calls), "calls": calls[:MAX_CALLS],
+    old = [{"path": m["path"], "line": m["line"], "model": m["model"], "date": m["shutdown_date"],
+            "replacement": living(m["replacement"]), "others": m["other_old_models_in_file"]} for m in doc.get("old_models", [])]
+    return {"schema": doc["schema"], "old_models_found": len(old), "old_models": old[:MAX_CALLS], "calls_found": len(calls), "calls": calls[:MAX_CALLS],
             "prices": sorted(doc["assumptions"]["price_labels"]),
             "tokens": [doc["assumptions"]["tokens_in"], doc["assumptions"]["tokens_out"]],
             "dates_checked": max((e["checked"] for e in entries), default=None),

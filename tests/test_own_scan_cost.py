@@ -420,7 +420,7 @@ def test_json_schema_is_stable(tmp_path, capsys, plain) -> None:
     assert code == 0
     data = json.loads(out)
     assert data["schema"] == SCHEMA == "throttle.own.scan/1"
-    assert set(data) == {"schema", "path", "label", "assumptions", "summary", "jobs", "next_steps"}
+    assert set(data) == {"schema", "path", "label", "assumptions", "summary", "jobs", "old_models", "next_steps"}
     assert data["label"] == "ESTIMATE" and data["summary"]["label"] == "ESTIMATE"
     a = data["assumptions"]
     assert (a["tokens_in"], a["tokens_in_source"], a["tokens_out"], a["tokens_out_source"]) == (
@@ -489,7 +489,7 @@ def test_end_to_end_on_a_python_and_js_repo_offline_and_writes_nothing(tmp_path,
                    "6 AI calls found, 4 priced. Moving the priced ones to the first candidate could cut about",
                    "of their list-price cost, if every call site runs equally often (ESTIMATE).",
                    "1 of 6 set the model at runtime. To price them, rerun with the model you use, for example "
-                   "--model gpt-4o.",
+                   "--model gpt-6-luna.",
                    "Not found by scan: calls through your own wrapper, another SDK or an agent framework.",
                    "Per call: 1,000 tokens in, 300 out, ASSUMED.",
                    "Add --calls-per-day N for a monthly figure.",
@@ -501,7 +501,7 @@ def test_end_to_end_on_a_python_and_js_repo_offline_and_writes_nothing(tmp_path,
                    "--api-key-env ANTHROPIC_API_KEY \\ --candidate-model claude-haiku-4-5 --label claude-haiku-4-5",
                    "That is Anthropic's OpenAI-compatible endpoint, offered for testing.",
                    # the code calls OpenAI too, so the judge is the OpenAI one
-                   "throttle eval --candidate claude-haiku-4-5 \\ --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY",
+                   "throttle eval --candidate claude-haiku-4-5 \\ --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY",
                    "throttle report --candidate claude-haiku-4-5 \\ --candidate-model claude-haiku-4-5"):
         assert needed in flat, needed
     # never a quality claim, never an em dash

@@ -44,7 +44,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import records
+from . import moves, records
 from .capture import AnthropicStreamAssembler, OpenAIStreamAssembler, SSEParser
 from .evaluate import validate_schema
 from .stacks import PROVIDERS, STACK_INFO, TARGETS
@@ -210,6 +210,8 @@ def build_request(case: Case, target: str, model: str) -> dict[str, Any]:
             "model": model, "max_tokens": 1024, "temperature": 0, "system": SYSTEM,
             "messages": messages, "tools": [_anthropic_tool(t) for t in tools],
         }
+        if model in moves.RULES:   # Claude 5.5 models answer 400 to any temperature
+            del body["temperature"]
         if case.choice == "required":
             body["tool_choice"] = {"type": "any"}
         elif case.choice in ("auto", "none"):
@@ -236,6 +238,9 @@ def build_request(case: Case, target: str, model: str) -> dict[str, Any]:
     if target == "openai":
         # Reasoning models reject temperature and max_tokens; leave room to think.
         body["max_completion_tokens"] = 2048
+        rules = moves.RULES.get(model)
+        if isinstance(rules, moves.OpenAIRules) and rules.chat_tools:   # they take tools here only with reasoning off
+            body["reasoning_effort"] = "none"
     else:
         body["temperature"] = 0
         body["max_tokens"] = 512

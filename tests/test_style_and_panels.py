@@ -433,7 +433,7 @@ def readme_section(title: str) -> str:
 
 def test_readme_install_and_action_are_pinned() -> None:
     text = (REPO / "README.md").read_text(encoding="utf-8")
-    assert 'pip install "throttle-pro==0.9.1"' in text
+    assert 'pip install "throttle-pro==0.9.2"' in text
     assert "PyPI is behind" not in text
     assert f"uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@{PINNED_SHA} # v0.9.1" in text
     assert "Pin the action by its full commit SHA" in text
@@ -441,14 +441,14 @@ def test_readme_install_and_action_are_pinned() -> None:
     assert not re.search(r"pip install git\+https://github\.com/KushagraKanaujia/throttle\s*$", text, re.M)
     for doc in ("getting-started/installation.md", "getting-started/quickstart.md"):
         body = (REPO / "src/throttle/console/docs" / doc).read_text(encoding="utf-8")
-        assert 'throttle-pro==0.9.1' in body, doc
+        assert 'throttle-pro==0.9.2' in body, doc
         assert "behind until" not in body, doc
         assert "own/mvp" not in body and "pipx upgrade" not in body, doc
 
 
 def test_readme_has_the_honest_setup_line() -> None:
     flat_text = " ".join((REPO / "README.md").read_text(encoding="utf-8").split())
-    for claim in ("published package", "0.9.1", "proxy you run", "candidate endpoint", "optional judge"):
+    for claim in ("published package", "0.9.2", "proxy you run", "candidate endpoint", "optional judge"):
         assert claim in flat_text
 
 

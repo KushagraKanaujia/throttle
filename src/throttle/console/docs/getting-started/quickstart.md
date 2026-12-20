@@ -5,10 +5,10 @@
 ## 1. Install
 
 ```bash
-pip install "throttle-pro==0.9.1"
+pip install "throttle-pro==0.9.2"
 ```
 
-This pins v0.9.1. To install from the source tag instead, see Installation.
+This pins v0.9.2. To install from the source tag instead, see Installation.
 
 ## 2. Scan your code
 
@@ -40,7 +40,7 @@ throttle workloads
 # your own model on your own server
 throttle shadow --candidate-url http://gpu-box:8000/v1 \
     --candidate-model Qwen/Qwen2.5-72B-Instruct --label qwen72b@vllm
-throttle eval --candidate qwen72b@vllm --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+throttle eval --candidate qwen72b@vllm --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 
 # measure what it costs, then the report
 throttle check --url http://gpu-box:8000 --model Qwen/Qwen2.5-72B-Instruct \

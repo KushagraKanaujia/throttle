@@ -4,7 +4,7 @@
 
 ```bash
 export OPENAI_API_KEY=...
-throttle eval --candidate qwen72b@vllm --judge-model gpt-4.1 --judge-key-env OPENAI_API_KEY
+throttle eval --candidate qwen72b@vllm --judge-model gpt-6-sol --judge-key-env OPENAI_API_KEY
 ```
 
 Eval pairs each captured call with your model's shadow answer and compares them two ways.
