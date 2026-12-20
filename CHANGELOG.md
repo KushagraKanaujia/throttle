@@ -6,6 +6,7 @@ All notable changes to Throttle will be documented in this file.
 
 ### Added
 - If the Throttle desktop app is on your computer, finished checks show up in it. Without the app, and in CI, nothing is saved. Set `THROTTLE_APP=off` to stop it.
+- `throttle scan` lists the settings your replacement model rejects, with the line and the fix. For example, `gpt-6-luna` refuses tools on Chat Completions unless `reasoning_effort` is `none`, and `claude-sonnet-5-5` refuses `temperature`. Pick a model yourself with `--to`. It reads your code, needs no API key and calls no model.
 
 ### Fixed
 - Shutdown warnings now cover `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini`, which OpenAI shuts down on January 14, 2027. Only the dated names were listed before.

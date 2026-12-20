@@ -76,6 +76,10 @@ MAX_FILE_BYTES = 1_000_000
 MIN_MATCH_CHARS = 12
 TAG_HEADER = "x-throttle-job"
 _TAG_COMMENT = re.compile(r"(?:#|//)\s*throttle-job:\s*([A-Za-z0-9._:/@-]+)")
+# Settings `throttle scan` checks against a replacement model (see moves.py).
+_SETTING_KEYS = ("temperature", "top_p", "top_k", "logprobs", "top_logprobs", "max_tokens", "reasoning_effort",
+                 "reasoning", "thinking", "tool_choice")
+RUNTIME = "<set at run time>"
 _MAX_TOKEN_KEYS = ("max_tokens", "max_completion_tokens", "max_output_tokens", "maxTokens", "maxOutputTokens")
 _GREP_PATTERN = r"completions|responses\.|messages\.|ChatCompletion|litellm|ChatOpenAI|ChatAnthropic|generateText|streamText|generateObject|streamObject"
 # Every call the scanner can classify contains one of these words, so a file
@@ -228,6 +232,11 @@ class CallSite:
     # Used only by `throttle scan`; not part of identity or saved JSON.
     model_default: str | None = field(default=None, compare=False)
     model_spread: str | None = field(default=None, compare=False)
+    # The answer settings written at the call, as literals where the code has
+    # literals and RUNTIME where it does not; ``settings_hidden`` when more may
+    # come in through ``**kwargs``. Used only by `throttle scan`.
+    settings: dict[str, Any] = field(default_factory=dict, compare=False)
+    settings_hidden: bool = field(default=False, compare=False)
 
     @property
     def job(self) -> str:
@@ -686,6 +695,47 @@ def _py_max_tokens(kwargs: Mapping[str, ast.expr], names: Mapping[str, ast.expr]
     return None
 
 
+_OMITTED = frozenset({"NOT_GIVEN", "NotGiven", "omit", "Omit", "undefined"})
+
+
+def _py_setting(node: ast.expr, names: Mapping[str, ast.expr], depth: int = 0) -> Any:
+    """A setting's value: a literal, a dict of them, None when not sent, else RUNTIME."""
+    if isinstance(node, ast.Name) and node.id in names and depth < 4 and names[node.id] is not node:
+        return _py_setting(names[node.id], names, depth + 1)
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Dict):
+        return {k: _py_setting(v, names, depth + 1) for k, v in _dict_fields(node).items()} if depth < 4 else RUNTIME
+    target = node.func if isinstance(node, ast.Call) else node
+    if (target.attr if isinstance(target, ast.Attribute) else target.id if isinstance(target, ast.Name) else "") in _OMITTED:
+        return None
+    return RUNTIME
+
+
+def _py_local(names: Mapping[str, ast.expr], func: ast.AST | None) -> dict[str, ast.expr]:
+    """``names`` as seen inside ``func``: a parameter hides a module constant,
+    and one that defaults to None counts as not sent."""
+    out = dict(names)
+    if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        args = func.args
+        assigned = _PyEnv._assignments(func.body, deep=True)
+        for arg in args.posonlyargs + args.args + args.kwonlyargs:
+            if arg.arg not in assigned:
+                out.pop(arg.arg, None)
+        for name, default in _py_params(func).items():
+            if name not in assigned and isinstance(default, ast.Constant) and default.value is None:
+                out[name] = default
+    return out
+
+
+def _py_settings(kwargs: Mapping[str, ast.expr], names: Mapping[str, ast.expr]) -> dict[str, Any]:
+    body = kwargs.get("extra_body")
+    body = names.get(body.id) if isinstance(body, ast.Name) else body
+    sent = {**(_dict_fields(body) if isinstance(body, ast.Dict) else {}), **kwargs}
+    found = {k: _py_setting(sent[k], names) for k in _SETTING_KEYS if k in sent}
+    return {k: v for k, v in found.items() if v is not None}
+
+
 def scan_python(path: str, source: str) -> list[CallSite]:
     try:
         tree = ast.parse(source)
@@ -732,8 +782,11 @@ def _scan_python_tree(path: str, source: str, tree: ast.Module) -> list[CallSite
         names = env.for_function(func)
         # **params where params is a dict literal in this function or module:
         # read its keys like keyword arguments (the call's own keywords win).
+        hidden = False
         for value in spreads:
             target = names.get(value.id) if isinstance(value, ast.Name) else value
+            # a named dict may gain keys between here and the call
+            hidden = hidden or not isinstance(target, ast.Dict) or None in target.keys or isinstance(value, ast.Name)
             if isinstance(target, ast.Dict):
                 for key, item in _dict_fields(target).items():
                     kwargs.setdefault(key, item)
@@ -790,6 +843,8 @@ def _scan_python_tree(path: str, source: str, tree: ast.Module) -> list[CallSite
             call_digest=_py_call_digest(call, names),
             max_tokens=_py_max_tokens(kwargs, names),
             model_default=model_default, model_spread=model_spread,
+            settings=_py_settings(kwargs, _py_local(names, func)),
+            settings_hidden=hidden or "extra_body" in kwargs and not isinstance(kwargs["extra_body"], ast.Dict),
         )
 
     visit(tree, [], None)
@@ -1230,6 +1285,34 @@ def _js_classify(chain: list[str], fields: Mapping[str, Any], *, opaque: bool = 
     return None
 
 
+def _js_setting(js: "_JsFile", span: tuple[int, int], depth: int = 0) -> Any:
+    toks = js.tokens
+    s, e = js.resolve_span(*span)
+    tok = toks[s]
+    if tok.text == "{" and depth < 4 and _match_close(toks, s) == e:
+        return {k: _js_setting(js, v, depth + 1) for k, v in _object_fields(toks, s, e).items()}
+    if s != e:
+        return RUNTIME
+    if tok.kind == "str":
+        return tok.value
+    if tok.kind == "num":
+        try:
+            return float(tok.text.replace("_", ""))
+        except ValueError:
+            return RUNTIME
+    return {"true": True, "false": False, "null": None, "undefined": None}.get(tok.text, RUNTIME)
+
+
+def _js_hidden(toks: Sequence[_Tok], start: int, end: int) -> bool:
+    """Whether the object literal ``toks[start:end+1]`` spreads another object in."""
+    i = start + 1
+    while i < end:
+        if toks[i].text.startswith("..") or (toks[i].text == "." and toks[i - 1].text in (",", "{")):
+            return True
+        i = _match_close(toks, i) + 1 if toks[i].kind == "punct" and toks[i].text in _OPEN else i + 1
+    return False
+
+
 def scan_javascript(path: str, source: str) -> list[CallSite]:
     js = _JsFile(path, source)
     toks = js.tokens
@@ -1352,6 +1435,7 @@ def scan_javascript(path: str, source: str) -> list[CallSite]:
                     except ValueError:
                         value = 0
                     max_tokens = value if value > 0 else None
+        settings = {k: _js_setting(js, fields[k]) for k in _SETTING_KEYS if k in fields}
         line = js.line_of(i)
         if api == "ai-sdk" and provider == PROVIDER_UNKNOWN:
             provider = _provider_from_model(model)
@@ -1363,6 +1447,8 @@ def scan_javascript(path: str, source: str) -> list[CallSite]:
             tag=_valid_tag(tag, path, line) or _valid_tag(_comment_tag(js.lines, line), path, line),
             call_digest=_digest(" ".join(t.text for t in toks[i + 1:close])),
             max_tokens=max_tokens, model_default=model_default, model_spread=model_spread,
+            settings={k: v for k, v in settings.items() if v is not None},
+            settings_hidden=not fields or _js_hidden(toks, i + 1, _match_close(toks, i + 1)),
         ))
     return sites
 

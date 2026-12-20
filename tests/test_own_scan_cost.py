@@ -437,7 +437,7 @@ def test_json_schema_is_stable(tmp_path, capsys, plain) -> None:
                 "model_default", "model_spread", "priced_model", "where", "counted",
                 "model_source", "status", "tokens_in", "tokens_out", "max_tokens",
                 "tokens_out_capped_by_max_tokens", "price", "per_call_usd", "per_1k_calls_usd", "monthly_usd",
-                "candidates"}
+                "candidates", "move"}
     for job in data["jobs"]:
         assert set(job) == job_keys
         for c in job["candidates"]:

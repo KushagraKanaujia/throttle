@@ -65,7 +65,7 @@ def scan_result(doc: Mapping[str, Any], table: Any, today: date | None = None) -
         calls.append({
             "job": job["job"], "path": job["path"], "line": job["line"], "function": job.get("function"),
             "provider": provider, "model": model, "per_1k_usd": job.get("per_1k_calls_usd"),
-            "next": then,
+            "next": then, "move": job.get("move"),
             "shutdown": gone and {"date": gone["shutdown_date"], "replacement": gone.get("replacement")},
         })
     return {"schema": doc["schema"], "calls_found": len(calls), "calls": calls[:MAX_CALLS],

@@ -347,6 +347,32 @@ Vercel AI SDK (`generateText`, `streamText`, `generateObject`,
 literals, `+` of strings, `.format()`, or a name set to one of those in the
 same function or file.
 
+### Settings the new model rejects
+
+Changing the model name is often not enough. The new model can answer HTTP 400
+to a setting the old one accepted. `throttle scan` reads the settings written at
+each call and lists the ones the new model refuses, with the line and the fix.
+It reads your code, needs no API key and calls no model.
+
+```bash
+throttle scan .                    # checks calls whose model is shutting down
+throttle scan . --to gpt-6-luna    # checks every call against a model you pick
+```
+
+| Moving to | What it looks for |
+|---|---|
+| `gpt-6-luna`, `gpt-6-sol`, `gpt-5.6-*` | tools on Chat Completions, `temperature`, `top_p` and `logprobs` while reasoning is on, effort `minimal`, `max_tokens` |
+| `gpt-6.1-terra` | the same, and tools need the Responses API |
+| `gpt-6.1-sol`, `gpt-6.2-sol`, `gpt-6-astra`, `gpt-6.2-astra` | the same, and effort `none` is refused |
+| `claude-sonnet-5-5`, `claude-opus-5-5` | `temperature`, `top_p`, `top_k`, thinking budgets, thinking `disabled`, forced `tool_choice` |
+| `claude-haiku-5-5` | `temperature`, `top_p`, `top_k`, thinking budgets |
+
+The rules come from the providers' own pages, last checked 2026-12-19. Only
+direct OpenAI and Anthropic SDK calls are checked, because LiteLLM and LangChain
+rewrite settings themselves. A setting hidden in `**kwargs`, or chosen while the
+app runs, may not be found. A clean list is not proof: send one real request to
+the new model before you switch.
+
 ## Proof before you switch (v0.9)
 
 ### Output contract check and CI gate
