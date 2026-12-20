@@ -363,7 +363,7 @@ throttle scan . --to gpt-6-luna    # checks every call against a model you pick
 |---|---|
 | `gpt-6-luna`, `gpt-6-sol`, `gpt-5.6-*` | tools on Chat Completions, `temperature`, `top_p` and `logprobs` while reasoning is on, effort `minimal`, `max_tokens` |
 | `gpt-6.1-terra` | the same, and tools need the Responses API |
-| `gpt-6.1-sol`, `gpt-6-astra` | the same, and effort `none` is refused |
+| `gpt-6.1-sol`, `gpt-6.2-sol`, `gpt-6-astra`, `gpt-6.2-astra` | the same, and effort `none` is refused |
 | `claude-sonnet-5-5`, `claude-opus-5-5` | `temperature`, `top_p`, `top_k`, thinking budgets, thinking `disabled`, forced `tool_choice` |
 | `claude-haiku-5-5` | `temperature`, `top_p`, `top_k`, thinking budgets |
 

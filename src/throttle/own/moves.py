@@ -21,6 +21,7 @@ from .scan import RUNTIME, CallSite
 
 CHECKED = "2026-12-19"
 _GPT6 = "https://developers.openai.com/api/docs/guides/latest-model/gpt-6-astra.md"
+_GPT62 = "https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra.md"
 _GPT56 = "https://developers.openai.com/api/docs/guides/upgrading-to-gpt-5p6-sol.md"
 _CLAUDE = "https://platform.claude.com/docs/en/models/{}/migration-guide"
 # OpenAI's reference calls max_tokens deprecated and incompatible with its
@@ -50,6 +51,8 @@ RULES: dict[str, OpenAIRules | ClaudeRules] = {
     "gpt-6.1-terra": OpenAIRules(_GPT6, True, False),
     "gpt-6.1-sol": OpenAIRules(_GPT6, False, False),
     "gpt-6-astra": OpenAIRules(_GPT6, False, False),
+    "gpt-6.2-sol": OpenAIRules(_GPT62, False, False),
+    "gpt-6.2-astra": OpenAIRules(_GPT62, False, False),
     "gpt-5.6-luna": OpenAIRules(_GPT56, True, True),
     "gpt-5.6-terra": OpenAIRules(_GPT56, True, True),
     "gpt-5.6-sol": OpenAIRules(_GPT56, True, True),

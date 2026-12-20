@@ -42,6 +42,8 @@ CLAUDE = "anthropic.Anthropic().messages.create(model='claude-sonnet-4-5', max_t
     (", tools=T, temperature=0, **options", "gpt-6-luna", []),
     # models with no way to turn reasoning off
     (", temperature=0, reasoning_effort='none'", "gpt-6.1-sol", ["reasoning_effort", "temperature"]),
+    (", tools=T, top_p=0.5, reasoning_effort='low'", "gpt-6.2-sol", ["tools", "top_p"]),
+    (", reasoning_effort='none'", "gpt-6.2-astra", ["reasoning_effort"]),
     (", tools=T, reasoning_effort='none'", "gpt-6.1-terra", ["tools"]),
 ])
 def test_chat_completions(extra, to, settings):
@@ -170,3 +172,10 @@ def test_a_call_already_on_the_new_model_is_checked_too(tmp_path, capsys):
     assert main(["scan", str(tmp_path), "--json"]) == 0
     [job] = json.loads(capsys.readouterr().out)["jobs"]
     assert job["move"]["to"] == "gpt-6-luna" and job["move"]["problems"][0]["setting"] == "temperature"
+
+
+def test_every_openai_replacement_for_a_live_model_has_rules():
+    """When OpenAI names a GPT-6 replacement, the check must know that model."""
+    from throttle.own.scan_cost import _ending
+    named = {to.split(" (")[0] for (provider, _), (_, to) in _ending().items() if provider == "openai" and (to or "").startswith("gpt-6")}
+    assert named and named <= set(moves.RULES)

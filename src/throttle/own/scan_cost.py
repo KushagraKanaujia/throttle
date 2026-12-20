@@ -395,7 +395,7 @@ def move_for(job: JobCost, to: str | None = None) -> tuple[str, list[moves.Probl
     model = job.model or ""
     if "/" in model:   # a router such as OpenRouter decides which settings pass
         return None
-    target = to or (_shutdown(job) or ("", ""))[1] or model
+    target = to or ((_shutdown(job) or ("", ""))[1] or model).split(" (")[0]   # "gpt-6.2-sol (Responses API)"
     problems = moves.check(job.site, target)
     return None if problems is None else (target, problems)
 
