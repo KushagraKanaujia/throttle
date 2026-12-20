@@ -234,7 +234,7 @@ jobs:
     runs-on: ubuntu-latest   # or a runner in your cloud that can read ~/.throttle/own
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@cd2a2ab7790446ce8fc40dc9426a497a576a97e0 # v0.9.1
+      - uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@e19e62d77ad6f7ced3c535837bea0e4dfddacde6 # v0.9.2
 ```
 
 Pin the action by its full commit SHA, as above, not by `@main` or a tag: a
