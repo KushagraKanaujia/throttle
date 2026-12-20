@@ -421,7 +421,7 @@ def test_retired_billing_language_is_caught(text: str) -> None:
 # README trust sections
 # --------------------------------------------------------------------------
 
-PINNED_SHA = "cd2a2ab7790446ce8fc40dc9426a497a576a97e0"  # v0.9.1
+PINNED_SHA = "e19e62d77ad6f7ced3c535837bea0e4dfddacde6"  # v0.9.2
 
 
 def readme_section(title: str) -> str:
@@ -435,7 +435,7 @@ def test_readme_install_and_action_are_pinned() -> None:
     text = (REPO / "README.md").read_text(encoding="utf-8")
     assert 'pip install "throttle-pro==0.9.2"' in text
     assert "PyPI is behind" not in text
-    assert f"uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@{PINNED_SHA} # v0.9.1" in text
+    assert f"uses: KushagraKanaujia/throttle/.github/actions/throttle-pr@{PINNED_SHA} # v0.9.2" in text
     assert "Pin the action by its full commit SHA" in text
     assert "throttle-pr@main" not in text
     assert not re.search(r"pip install git\+https://github\.com/KushagraKanaujia/throttle\s*$", text, re.M)
