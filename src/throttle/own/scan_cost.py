@@ -39,7 +39,6 @@ import json
 import math
 import os
 import re
-import shlex
 import sys
 from dataclasses import dataclass, field
 from datetime import date
@@ -1149,7 +1148,7 @@ def handle(args: argparse.Namespace) -> int:
     else:
         print(render(args.path, jobs, shape, table, show_all=show_all, old=old, old_hidden=len(every) - len(old)))
     if not args.json and not getattr(args, "html", None) and (jobs or old):
-        print(f"\nTo share this, save it as a page: throttle scan {shlex.quote(args.path)} --html")
+        print("\nTo share this, add --html. It saves one page to open in any browser.")
     if getattr(args, "html", None):
         status = save_html(Path(args.html).expanduser(), to_json(args.path, jobs, shape, table, old), root)
         if status != EXIT_OK:

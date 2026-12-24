@@ -183,10 +183,10 @@ def test_mixed_old_and_coming_shutdowns_say_both() -> None:
 def test_the_table_points_to_the_page(tmp_path, capsys) -> None:
     write(tmp_path, APP)
     assert main(["scan", str(tmp_path)]) == 0
-    assert "save it as a page: throttle scan" in capsys.readouterr().out
+    assert "To share this, add --html." in capsys.readouterr().out
 
 
 def test_no_hint_when_nothing_was_found(tmp_path, capsys) -> None:
     (tmp_path / "main.py").write_text("print('no AI here')\n")
     assert main(["scan", str(tmp_path)]) == 0
-    assert "save it as a page" not in capsys.readouterr().out
+    assert "add --html" not in capsys.readouterr().out
