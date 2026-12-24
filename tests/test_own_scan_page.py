@@ -178,3 +178,15 @@ def test_mixed_old_and_coming_shutdowns_say_both() -> None:
     assert "One of them names a model that has already shut down." in page
     assert "The next, gpt-4o, goes on January 14, 2027, in 21 days." in page
     assert page.count('class="track"') == 1   # no countdown bar for a model already gone
+
+
+def test_the_table_points_to_the_page(tmp_path, capsys) -> None:
+    write(tmp_path, APP)
+    assert main(["scan", str(tmp_path)]) == 0
+    assert "save it as a page: throttle scan" in capsys.readouterr().out
+
+
+def test_no_hint_when_nothing_was_found(tmp_path, capsys) -> None:
+    (tmp_path / "main.py").write_text("print('no AI here')\n")
+    assert main(["scan", str(tmp_path)]) == 0
+    assert "save it as a page" not in capsys.readouterr().out
