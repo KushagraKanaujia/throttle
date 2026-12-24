@@ -145,6 +145,14 @@ throttle scan . --check
 
 `scan` also lists the settings your replacement model rejects, with the line and the fix. `gpt-6-luna`, for example, refuses tools on Chat Completions unless `reasoning_effort` is `none`. Pick the model with `--to`. [What it checks](docs/workflow.md#settings-the-new-model-rejects).
 
+To share the results, save them as one page you can open in any browser:
+
+```bash
+throttle scan . --html
+```
+
+It writes `throttle-scan.html` with a shutdown calendar, the settings to change, what each call costs and the commands to test a new model. Give a file name after `--html` to save it elsewhere. Nothing on the page loads from the internet.
+
 ## Docs
 
 [Test tool calls and routes](docs/impact.md) · [Full workflow](docs/workflow.md) · [Output contracts](docs/contract.md) · [Drift](docs/drift.md) · [Confidence](docs/confidence.md) · [Serving benchmarks](docs/workflow.md#serving-your-own-model) · [Measured results](docs/workflow.md#receipts) · [Changelog](CHANGELOG.md)

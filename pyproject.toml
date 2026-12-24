@@ -43,6 +43,7 @@ throttle = [
     "console/docs/*.md",
     "console/docs/*/*.md",
     "own/*.json",
+    "own/assets/*",
 ]
 
 [project.optional-dependencies]

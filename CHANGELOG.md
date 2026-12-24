@@ -4,6 +4,9 @@ All notable changes to Throttle will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `throttle scan --html` saves the scan as one page to open in a browser or send to a teammate: a shutdown calendar with the days left, the settings the new model rejects, what each call costs with cheaper models to test, and the commands to prove a switch. Fonts and logo are built in, so nothing loads from the internet.
+
 ## [0.9.2] - 2026-12-19
 
 See the [0.9.2 release notes](docs/releases/0.9.2.md).
