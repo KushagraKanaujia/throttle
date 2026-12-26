@@ -5,6 +5,7 @@ All notable changes to Throttle will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `throttle impact --html` saves the agent check as one page: the verdict, the riskiest wrong action, how often each model picked the right tool, and every request side by side. Add `--context` with your settings file to show the request text and tool descriptions. Argument values are never shown.
 - `throttle scan --html` saves the scan as one page to open in a browser or send to a teammate: a shutdown calendar with the days left, the settings the new model rejects, what each call costs with cheaper models to test, and the commands to prove a switch. Fonts and logo are built in, so nothing loads from the internet.
 
 ## [0.9.2] - 2026-12-19

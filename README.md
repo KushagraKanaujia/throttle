@@ -51,6 +51,8 @@ R20  UNRESOLVED  skip_delivery -> no_tool  (expected search_help)
 14 kept    0 fix    5 regression    1 unresolved
 ```
 
+Add `--html check.html` to save the same check as one page you can open in a browser or send to a teammate. It shows the riskiest wrong action first, every request side by side, and the tools the agent can call. Nothing loads from the internet, and argument values are never shown. On your own review, `--context settings.json` adds the request text and tool descriptions.
+
 ## Test your own agent
 
 Write down the tool each request should call. Add what each model did.

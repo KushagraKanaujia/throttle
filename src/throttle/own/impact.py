@@ -16,6 +16,8 @@ from typing import Any
 from . import records
 
 DEMO = Path(__file__).with_name("impact_demo.json")
+DEMO_CONTEXT = Path(__file__).with_name("impact_demo_context.json")
+HTML_DEFAULT = "throttle-check.html"
 SCHEMA = "throttle.impact/1"
 NO_TOOL = "no_tool"                # the answer called nothing
 SEVERAL_TOOLS = "several_tools"    # never matches: one reviewed decision per case
@@ -267,6 +269,32 @@ def render(doc: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def save_html(doc: dict[str, Any], target: Path, context_path: Path | None) -> int:
+    """Write the browser page for ``--html``. Returns 0, or 2 when a file can't be read or written."""
+    from throttle import __version__
+    from . import impact_page
+
+    context: dict[str, Any] = {}
+    if context_path is not None:
+        try:
+            loaded = _load(context_path.expanduser().read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            print(f"throttle impact: could not read the context file {context_path}", file=sys.stderr)
+            return 2
+        if not isinstance(loaded, dict):
+            print("throttle impact: the context file must be a JSON object", file=sys.stderr)
+            return 2
+        context = loaded
+    try:
+        target.write_text(impact_page.render(doc, context, version=__version__), encoding="utf-8")
+    except OSError as exc:
+        print(f"throttle impact: could not save the page to {target}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    print(f"\nPage saved: {target}  (open it in any browser; nothing in it loads from the internet)",
+          file=sys.stderr)
+    return 0
+
+
 def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser("impact", help="see which tool calls and decisions change with a new model",
                                   description="Check reviewed decisions offline. No model calls or live actions.")
@@ -277,11 +305,16 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--json", action="store_true", help="print a machine-readable report")
     parser.add_argument("--candidate", help="pair reviewed IDs with existing Throttle captures and shadow label")
     parser.add_argument("--dir", type=Path, help="Throttle data directory for --candidate")
+    parser.add_argument("--html", nargs="?", const=HTML_DEFAULT, default=None, metavar="FILE",
+                        help=f"also save the check as one page to open in a browser (default: {HTML_DEFAULT})")
+    parser.add_argument("--context", type=Path, default=None, metavar="FILE",
+                        help="JSON with request text, tools, model names and high_risk tools, for the page")
 
 
 def handle(args: argparse.Namespace) -> int:
     if ((args.candidate is not None and args.file is None)
-            or (args.dir is not None and args.candidate is None) or (args.example and args.json)):
+            or (args.dir is not None and args.candidate is None) or (args.example and args.json)
+            or (args.example and (args.html or args.context))):
         print("Use --candidate with a file, --dir with --candidate and --example alone.", file=sys.stderr)
         return 2
     try:
@@ -304,4 +337,8 @@ def handle(args: argparse.Namespace) -> int:
             print("DEMO   20 made-up requests, real answers recorded from two local models.\n"
                   '       R01 asked: "Cancel next week\'s box. I\'m away. Keep my subscription."\n')
         print(render(doc))
+    if args.html:
+        saved = save_html(doc, Path(args.html).expanduser(), args.context or (DEMO_CONTEXT if args.demo else None))
+        if saved:
+            return saved
     return 0 if args.demo or doc["gate"] == "PASS" else 1
