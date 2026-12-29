@@ -186,6 +186,7 @@ When the Throttle desktop app is on the computer (the folder `~/.throttle/app/ru
   "source": "actions.jsonl",
   "result": {
     "schema": "throttle.rehearse/1",
+    "throttle": "0.9.2",
     "demo": false,
     "window": {"start": "2026-11-18", "end": "2026-12-17", "days": 30},
     "currency": "USD",
@@ -203,7 +204,7 @@ When the Throttle desktop app is on the computer (the folder `~/.throttle/app/ru
 }
 ```
 
-`result` is the JSON report cut down to counts, rule texts and amounts. It never holds action IDs, request text, argument values or customer IDs, even with `--show-values`. `exit` is 1 when `--fail-on` was exceeded. To show a history of rehearsals, group run files by `result.source.sha256` (same log) or `result.rules_sha256` (same rules).
+`result` is the JSON report cut down to the Throttle version, counts, rule texts and amounts. It never holds action IDs, request text, argument values or customer IDs, even with `--show-values`. `exit` is 1 when `--fail-on` was exceeded. To show a history of rehearsals, group run files by `result.source.sha256` (same log) or `result.rules_sha256` (same rules).
 
 ## What it does not do
 

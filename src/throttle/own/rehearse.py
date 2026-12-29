@@ -335,7 +335,7 @@ def app_result(doc: dict[str, Any]) -> dict[str, Any]:
     """What the desktop app keeps: counts, rule texts and amounts. Never values or action IDs."""
     rules = [{k: r[k] for k in ("id", "text", "parsed", "effect", "matched", "amount", "per_day")}
              for r in doc["rules"]]
-    return {"schema": doc["schema"], "demo": doc["demo"], "window": doc["window"], "currency": doc["currency"],
+    return {"schema": doc["schema"], "throttle": doc.get("throttle", ""), "demo": doc["demo"], "window": doc["window"], "currency": doc["currency"],
             "totals": doc["totals"], "rules": rules, "overlap": doc["overlap"],
             "days": [{k: d[k] for k in ("date", "actions", "blocked", "human")} for d in doc["days"]],
             "source": doc["source"], "rules_sha256": doc["rules_sha256"]}
