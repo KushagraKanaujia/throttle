@@ -265,6 +265,7 @@ WHERE_EXAMPLE = "example"
 
 MAX_ROWS = 15          # priced jobs in the table before "--all"
 CHECK_DAYS = 60        # --check fails on a model that shuts down within this many days
+HTML_DEFAULT = "throttle-scan.html"
 MAX_NOT_PRICED = 8     # lines in the "Not priced" list before "--all"
 EXPR_WIDTH = 40
 
@@ -1034,6 +1035,8 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--prices", type=Path, default=None, metavar="FILE",
                         help="JSON price file that adds or replaces prices (labelled ASSUMED)")
     parser.add_argument("--json", action="store_true", help=f"print JSON ({SCHEMA}) instead of the table")
+    parser.add_argument("--html", nargs="?", const=HTML_DEFAULT, default=None, metavar="FILE",
+                        help=f"also save a one-page report to open in a browser (default: {HTML_DEFAULT})")
 
 
 def check(jobs: Sequence[JobCost], old: Sequence[mentions.Mention], shape: Shape, within: int,
@@ -1094,6 +1097,22 @@ def report_check(failures: Sequence[tuple[str, int, str]], root: Path, within: i
     return EXIT_FOUND
 
 
+def save_html(target: Path, doc: dict[str, Any], root: Path) -> int:
+    """Write the browser report for ``--html``. Says where it went, on stderr."""
+    from throttle import __version__
+    from . import scan_page
+
+    page = scan_page.render(doc, project=root.resolve().name, version=__version__)
+    try:
+        target.write_text(page, encoding="utf-8")
+    except OSError as exc:
+        print(f"throttle scan: could not save the report to {target}: {exc.strerror or exc}", file=sys.stderr)
+        return EXIT_USAGE
+    print(f"\nReport saved: {target}  (open it in any browser; nothing in it loads from the internet)",
+          file=sys.stderr)
+    return EXIT_OK
+
+
 def handle(args: argparse.Namespace) -> int:
     root = Path(args.path).expanduser()
     move_to = getattr(args, "to", None)
@@ -1128,6 +1147,12 @@ def handle(args: argparse.Namespace) -> int:
         print(json.dumps(to_json(args.path, jobs, shape, table, old), indent=2))
     else:
         print(render(args.path, jobs, shape, table, show_all=show_all, old=old, old_hidden=len(every) - len(old)))
+    if not args.json and not getattr(args, "html", None) and (jobs or old):
+        print("\nTo share this, add --html. It saves one page to open in any browser.")
+    if getattr(args, "html", None):
+        status = save_html(Path(args.html).expanduser(), to_json(args.path, jobs, shape, table, old), root)
+        if status != EXIT_OK:
+            return status
     if not getattr(args, "check", False):
         return EXIT_OK
     within = getattr(args, "within", CHECK_DAYS)

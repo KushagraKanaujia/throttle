@@ -1,0 +1,7 @@
+{
+  "R06": {"search_help": [{"title": "Change your box size", "text": "Go to Account, then Plan, and pick 2, 3 or 4 meals per box. The change starts with your next box."}]},
+  "R09": {"search_help": [{"title": "Credits when you cancel", "text": "Unused credits stay on your account for 12 months after you cancel. They are not paid out."}]},
+  "R12": {"search_help": [{"title": "Where we deliver", "text": "We deliver to the 48 contiguous states. We do not deliver to Alaska or Hawaii yet."}]},
+  "R15": {"search_help": [{"title": "Refund times", "text": "Refunds reach your card in 5 to 10 business days."}]},
+  "R20": {"search_help": [{"title": "Skip a week", "text": "Yes. Go to Deliveries and choose Skip on any upcoming box. Your subscription stays active."}]}
+}

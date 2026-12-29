@@ -5,8 +5,9 @@ folder nothing is written, so the command line works the same for everyone
 else. CI never writes. Set ``THROTTLE_APP=off`` to stop it on your own machine.
 
 A saved result holds what the report already shows: case IDs, tool names,
-argument names, model names, file paths inside the project and prices. Prompts,
-answers, argument values and keys are never written.
+argument names, model names, file paths inside the project and prices, and for a
+rehearsal the rule texts, counts and amounts. Prompts, answers, request text,
+argument values, customer IDs and keys are never written.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from . import records
 SCHEMA = "throttle.app/1"
 # Checks that finish with an answer. Long-running commands (capture, route) and
 # helpers (jobs, workloads, demo) would only add noise.
-COMMANDS = {"impact", "scan", "contract", "toolcheck", "eval", "drift", "report", "shadow", "pr-check"}
+COMMANDS = {"impact", "rehearse", "scan", "contract", "toolcheck", "eval", "drift", "report", "shadow", "pr-check"}
 MAX_CALLS = 300
 
 

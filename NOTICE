@@ -15,6 +15,10 @@ These parts stay under the MIT License below:
 The bundled marked library has its own license, in
 src/throttle/console/static/vendor/marked.LICENSE.md.
 
+The fonts embedded in the `throttle scan --html` page (Archivo, Hanken Grotesk
+and JetBrains Mono) are licensed under the SIL Open Font License 1.1. Their
+licenses are in src/throttle/own/assets/.
+
 ----------------------------------------------------------------------------
 
 MIT License

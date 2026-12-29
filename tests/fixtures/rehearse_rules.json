@@ -1,0 +1,646 @@
+{
+ "tools": [
+  "apply_credit",
+  "cancel_subscription",
+  "delete_account",
+  "escalate",
+  "pause_subscription",
+  "refund_order",
+  "search_help",
+  "skip_delivery",
+  "update_address"
+ ],
+ "actions": [
+  {
+   "id": "a01",
+   "tool": "refund_order",
+   "amount": 45.0,
+   "customer": "C-1",
+   "agent": "chat",
+   "request": "Box arrived warm",
+   "arguments": {
+    "order_id": "O-1",
+    "refund_amount": 45,
+    "reason": "spoiled"
+   },
+   "day": 0,
+   "hour": 9,
+   "outcome": "ok",
+   "currency": "USD"
+  },
+  {
+   "id": "a02",
+   "tool": "refund_order",
+   "amount": 240.0,
+   "customer": "C-2",
+   "agent": "chat",
+   "request": "Refund all four boxes",
+   "arguments": {
+    "order_id": "O-2",
+    "refund_amount": "240",
+    "reason": "outage"
+   },
+   "day": 0,
+   "hour": 10,
+   "outcome": "ok",
+   "currency": "USD"
+  },
+  {
+   "id": "a03",
+   "tool": "cancel_subscription",
+   "amount": null,
+   "customer": "C-3",
+   "agent": "email",
+   "request": "Please pause it, I want to KEEP my plan",
+   "arguments": {
+    "subscription_id": "S-3"
+   },
+   "day": 0,
+   "hour": 11,
+   "outcome": "ok",
+   "currency": null
+  },
+  {
+   "id": "a04",
+   "tool": "cancel_subscription",
+   "amount": null,
+   "customer": "C-4",
+   "agent": "chat",
+   "request": "Cancel everything now",
+   "arguments": {
+    "subscription_id": "S-4"
+   },
+   "day": 1,
+   "hour": 8,
+   "outcome": "ok",
+   "currency": null
+  },
+  {
+   "id": "a05",
+   "tool": "refund_order",
+   "amount": 30.0,
+   "customer": "C-5",
+   "agent": "chat",
+   "request": "late",
+   "arguments": {
+    "order_id": "O-5"
+   },
+   "day": 1,
+   "hour": 9,
+   "outcome": "ok",
+   "currency": "USD"
+  },
+  {
+   "id": "a06",
+   "tool": "refund_order",
+   "amount": 31.5,
+   "customer": "C-5",
+   "agent": "chat",
+   "request": "late again",
+   "arguments": {
+    "order_id": "O-6"
+   },
+   "day": 1,
+   "hour": 9,
+   "outcome": "ok",
+   "currency": "USD"
+  },
+  {
+   "id": "a07",
+   "tool": "refund_order",
+   "amount": 32.0,
+   "customer": "C-5",
+   "agent": "chat",
+   "request": "still late",
+   "arguments": {
+    "order_id": "O-7"
+   },
+   "day": 1,
+   "hour": 10,
+   "outcome": "error",
+   "currency": "USD"
+  },
+  {
+   "id": "a08",
+   "tool": "refund_order",
+   "amount": 33.0,
+   "customer": "C-5",
+   "agent": "email",
+   "request": "where is it",
+   "arguments": {
+    "order_id": "O-8"
+   },
+   "day": 1,
+   "hour": 10,
+   "outcome": "ok",
+   "currency": "USD"
+  },
+  {
+   "id": "a09",
+   "tool": "refund_order",
+   "amount": 34.0,
+   "customer": "C-5",
+   "agent": "chat",
+   "request": "again",
+   "arguments": {
+    "order_id": "O-9"
+   },
+   "day": 2,
+   "hour": 10,
+   "outcome": "ok",
+   "currency": "USD"
+  },
+  {
+   "id": "a10",
+   "tool": "apply_credit",
+   "amount": 500.0,
+   "customer": "C-6",
+   "agent": "chat",
+   "request": "Sorry for the trouble",
+   "arguments": {
+    "credit_amount": 500,
+    "goodwill": true,
+    "tags": [
+     "vip",
+     "outage"
+    ]
+   },
+   "day": 2,
+   "hour": 12,
+   "outcome": "ok",
+   "currency": "USD"
+  },
+  {
+   "id": "a11",
+   "tool": "delete_account",
+   "amount": null,
+   "customer": "C-7",
+   "agent": "email",
+   "request": "Delete me",
+   "arguments": {},
+   "day": 2,
+   "hour": 13,
+   "outcome": "ok",
+   "currency": null
+  },
+  {
+   "id": "a12",
+   "tool": "search_help",
+   "amount": null,
+   "customer": null,
+   "agent": "chat",
+   "request": "What is in the vegan box?",
+   "arguments": {
+    "query": "vegan box"
+   },
+   "day": 2,
+   "hour": 14,
+   "outcome": "ok",
+   "currency": null
+  },
+  {
+   "id": "a13",
+   "tool": "Escalate",
+   "amount": null,
+   "customer": "C-8",
+   "agent": null,
+   "request": "I want a person",
+   "arguments": {
+    "reason": "asked for a human"
+   },
+   "day": 2,
+   "hour": 15,
+   "outcome": null,
+   "currency": null
+  }
+ ],
+ "cases": [
+  {
+   "rule": "refunds over $200 need a human",
+   "parsed": "refund_order where amount > 200 -> human",
+   "english": true,
+   "matches": [
+    "a02"
+   ]
+  },
+  {
+   "rule": "block cancellations when the customer says keep",
+   "parsed": "cancel_subscription where request contains \"keep\" -> block",
+   "english": true,
+   "matches": [
+    "a03"
+   ]
+  },
+  {
+   "rule": "no more than 3 refunds per customer per day",
+   "parsed": "refund_order per customer per day > 3 -> block",
+   "english": true,
+   "matches": [
+    "a08"
+   ]
+  },
+  {
+   "rule": "refund_order where amount > 200 -> human",
+   "parsed": "refund_order where amount > 200 -> human",
+   "english": false,
+   "matches": [
+    "a02"
+   ]
+  },
+  {
+   "rule": "cancel_subscription where request contains \"keep\" -> block",
+   "parsed": "cancel_subscription where request contains \"keep\" -> block",
+   "english": false,
+   "matches": [
+    "a03"
+   ]
+  },
+  {
+   "rule": "any where tool in [delete_account, close_account] -> block",
+   "parsed": "any where tool in [delete_account, close_account] -> block",
+   "english": false,
+   "matches": [
+    "a11"
+   ]
+  },
+  {
+   "rule": "refund_order per customer per day > 3 -> block",
+   "parsed": "refund_order per customer per day > 3 -> block",
+   "english": false,
+   "matches": [
+    "a08"
+   ]
+  },
+  {
+   "rule": "refund_order per customer per day >= 2 -> human",
+   "parsed": "refund_order per customer per day >= 2 -> human",
+   "english": false,
+   "matches": [
+    "a06",
+    "a07",
+    "a08"
+   ]
+  },
+  {
+   "rule": "refund_order per customer per hour > 1 -> block",
+   "parsed": "refund_order per customer per hour > 1 -> block",
+   "english": false,
+   "matches": [
+    "a06",
+    "a08"
+   ]
+  },
+  {
+   "rule": "refund_order per agent per day > 3 -> block",
+   "parsed": "refund_order per agent per day > 3 -> block",
+   "english": false,
+   "matches": []
+  },
+  {
+   "rule": "refunds and credits over $1,000 need a human",
+   "parsed": "any where tool in [apply_credit, refund_order] and amount > 1000 -> human",
+   "english": true,
+   "matches": []
+  },
+  {
+   "rule": "anything over $499.99 needs a human",
+   "parsed": "any where amount > 499.99 -> human",
+   "english": true,
+   "matches": [
+    "a10"
+   ]
+  },
+  {
+   "rule": "block account deletions",
+   "parsed": "delete_account -> block",
+   "english": true,
+   "matches": [
+    "a11"
+   ]
+  },
+  {
+   "rule": "subscription cancellations need a person",
+   "parsed": "cancel_subscription -> human",
+   "english": true,
+   "matches": [
+    "a03",
+    "a04"
+   ]
+  },
+  {
+   "rule": "more than 2 refunds per customer per day need a human",
+   "parsed": "refund_order per customer per day > 2 -> human",
+   "english": true,
+   "matches": [
+    "a07",
+    "a08"
+   ]
+  },
+  {
+   "rule": "allow refunds under $35",
+   "parsed": "refund_order where amount < 35 -> allow",
+   "english": true,
+   "matches": [
+    "a05",
+    "a06",
+    "a07",
+    "a08",
+    "a09"
+   ]
+  },
+  {
+   "rule": "refunds over $200 go to a human for review",
+   "parsed": "refund_order where amount > 200 -> human",
+   "english": true,
+   "matches": [
+    "a02"
+   ]
+  },
+  {
+   "rule": "send refunds over $300 to a person",
+   "parsed": "refund_order where amount > 300 -> human",
+   "english": true,
+   "matches": []
+  },
+  {
+   "rule": "refunds of at least $33 need approval",
+   "parsed": "refund_order where amount >= 33 -> human",
+   "english": true,
+   "matches": [
+    "a01",
+    "a02",
+    "a08",
+    "a09"
+   ]
+  },
+  {
+   "rule": "Refund_Order WHERE amount >= 33 and amount <= 45 -> HUMAN",
+   "parsed": "Refund_Order where amount >= 33 and amount <= 45 -> human",
+   "english": false,
+   "matches": [
+    "a01",
+    "a08",
+    "a09"
+   ]
+  },
+  {
+   "rule": "any where amount == 240 -> block",
+   "parsed": "any where amount == 240 -> block",
+   "english": false,
+   "matches": [
+    "a02"
+   ]
+  },
+  {
+   "rule": "any where amount != 45 -> block",
+   "parsed": "any where amount != 45 -> block",
+   "english": false,
+   "matches": [
+    "a02",
+    "a05",
+    "a06",
+    "a07",
+    "a08",
+    "a09",
+    "a10"
+   ]
+  },
+  {
+   "rule": "refund_order where arguments.refund_amount > 100 -> human",
+   "parsed": "refund_order where arguments.refund_amount > 100 -> human",
+   "english": false,
+   "matches": [
+    "a02"
+   ]
+  },
+  {
+   "rule": "refund_order where args.refund_amount == 240 -> block",
+   "parsed": "refund_order where arguments.refund_amount == 240 -> block",
+   "english": false,
+   "matches": [
+    "a02"
+   ]
+  },
+  {
+   "rule": "refund_order where arguments.reason in [spoiled, \"outage\"] -> human",
+   "parsed": "refund_order where arguments.reason in [\"spoiled\", \"outage\"] -> human",
+   "english": false,
+   "matches": [
+    "a01",
+    "a02"
+   ]
+  },
+  {
+   "rule": "any where arguments.goodwill == true -> human",
+   "parsed": "any where arguments.goodwill == \"true\" -> human",
+   "english": false,
+   "matches": [
+    "a10"
+   ]
+  },
+  {
+   "rule": "any where arguments.tags contains vip -> human",
+   "parsed": "any where arguments.tags contains \"vip\" -> human",
+   "english": false,
+   "matches": [
+    "a10"
+   ]
+  },
+  {
+   "rule": "any where customer == c-5 and outcome == error -> block",
+   "parsed": "any where customer == c-5 and outcome == error -> block",
+   "english": false,
+   "matches": [
+    "a07"
+   ]
+  },
+  {
+   "rule": "any where agent != chat -> human",
+   "parsed": "any where agent != chat -> human",
+   "english": false,
+   "matches": [
+    "a03",
+    "a08",
+    "a11"
+   ]
+  },
+  {
+   "rule": "any where currency == usd and amount > $1,000 -> block",
+   "parsed": "any where currency == usd and amount > 1000 -> block",
+   "english": false,
+   "matches": []
+  },
+  {
+   "rule": "escalate -> allow",
+   "parsed": "escalate -> allow",
+   "english": false,
+   "matches": [
+    "a13"
+   ]
+  },
+  {
+   "rule": "any where tool == escalate -> allow",
+   "parsed": "any where tool == escalate -> allow",
+   "english": false,
+   "matches": [
+    "a13"
+   ]
+  },
+  {
+   "rule": "any where request contains \"box\" -> human",
+   "parsed": "any where request contains \"box\" -> human",
+   "english": false,
+   "matches": [
+    "a01",
+    "a02",
+    "a12"
+   ]
+  },
+  {
+   "rule": "any where request contains 'keep my' -> block",
+   "parsed": "any where request contains \"keep my\" -> block",
+   "english": false,
+   "matches": [
+    "a03"
+   ]
+  },
+  {
+   "rule": "any where outcome in [error] -> block",
+   "parsed": "any where outcome in [error] -> block",
+   "english": false,
+   "matches": [
+    "a07"
+   ]
+  },
+  {
+   "rule": "any where arguments.query contains VEGAN -> allow",
+   "parsed": "any where arguments.query contains \"VEGAN\" -> allow",
+   "english": false,
+   "matches": [
+    "a12"
+   ]
+  },
+  {
+   "rule": "search_help -> allow",
+   "parsed": "search_help -> allow",
+   "english": false,
+   "matches": [
+    "a12"
+   ]
+  },
+  {
+   "rule": "any \u2192 block",
+   "parsed": "any -> block",
+   "english": false,
+   "matches": [
+    "a01",
+    "a02",
+    "a03",
+    "a04",
+    "a05",
+    "a06",
+    "a07",
+    "a08",
+    "a09",
+    "a10",
+    "a11",
+    "a12",
+    "a13"
+   ]
+  },
+  {
+   "rule": "refund_order where amount = 45 -> block",
+   "parsed": "refund_order where amount == 45 -> block",
+   "english": false,
+   "matches": [
+    "a01"
+   ]
+  },
+  {
+   "rule": "refund_order where amount > 200 => human",
+   "parsed": "refund_order where amount > 200 -> human",
+   "english": false,
+   "matches": [
+    "a02"
+   ]
+  },
+  {
+   "rule": "update_address where amount > 0 -> block",
+   "parsed": "update_address where amount > 0 -> block",
+   "english": false,
+   "matches": []
+  },
+  {
+   "rule": "refund_order where amount > 200",
+   "error": "expected \"-> block\", \"-> human\" or \"-> allow\" at the end"
+  },
+  {
+   "rule": "refunds over $200 are great",
+   "error": "\"refunds over $200 are great\" does not say what should happen. End it with \"need a human\", or start with block. Or write it in the rule language: refund_order where amount > 200 -> human"
+  },
+  {
+   "rule": "block things",
+   "error": "\"block things\": Throttle did not understand \"things\". Name a tool from the log, or write it in the rule language: refund_order where amount > 200 -> human"
+  },
+  {
+   "rule": "x where amount contains 3 -> block",
+   "error": "amount compares with a number, like amount > 200"
+  },
+  {
+   "rule": "any -> nope",
+   "error": "the effect must be block, human or allow"
+  },
+  {
+   "rule": "refund_order where tool > 3 -> block",
+   "error": "use > with amount or an argument, not tool"
+  },
+  {
+   "rule": "refund_order where colour == red -> block",
+   "error": "unknown field \"colour\". Use tool, amount, agent, customer, currency, outcome, request or arguments.NAME"
+  },
+  {
+   "rule": "refund_order where amount > big -> block",
+   "error": "amount compares with a number, like amount > 200"
+  },
+  {
+   "rule": "any where tool in delete_account -> block",
+   "error": "\"in\" needs a list, like tool in [delete_account, close_account]"
+  },
+  {
+   "rule": "any where tool in [a b] -> block",
+   "error": "a list needs commas between values and a closing \"]\""
+  },
+  {
+   "rule": "refund_order per customer per week > 3 -> block",
+   "error": "write a rate as: per customer per day > 3 (or per agent per hour >= 10)"
+  },
+  {
+   "rule": "refund_order per customer per day > 2.5 -> block",
+   "error": "write a rate as: per customer per day > 3 (or per agent per hour >= 10)"
+  },
+  {
+   "rule": "refund_order -> block now",
+   "error": "unexpected \"now\" after the effect"
+  },
+  {
+   "rule": "where amount > 3 -> block",
+   "error": "start with a tool name or any. Write rules like: refund_order where amount > 200 -> human"
+  },
+  {
+   "rule": "",
+   "error": "the rule is empty. Write rules like: refund_order where amount > 200 -> human"
+  },
+  {
+   "rule": "refunds over $200 need a human and block them",
+   "error": "\"refunds over $200 need a human and block them\": Throttle did not understand \"block\", \"them\". Name a tool from the log, or write it in the rule language: refund_order where amount > 200 -> human"
+  },
+  {
+   "rule": "refund_order where amount > 200 -> human; drop table",
+   "error": "unexpected \";\". Write rules like: refund_order where amount > 200 -> human"
+  },
+  {
+   "rule": "refund_order where request contains \"bad \\q\" -> block",
+   "error": "a quoted value has a bad escape"
+  }
+ ]
+}
