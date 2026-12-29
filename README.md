@@ -8,9 +8,12 @@
 [![PyPI](https://img.shields.io/pypi/v/throttle-pro)](https://pypi.org/project/throttle-pro/)
 [![License: 31-day trial](https://img.shields.io/badge/license-31--day_trial-blue)](#license)
 
-**Switch AI models without breaking your agent.**
+**Change control for AI agents.**
 
-Throttle replays the same requests on your current model and a new one, then shows every request where the new model calls the wrong tool. It runs on your machine, and it can fail your build before the change ships.
+Before you change a rule, a model or a prompt, Throttle replays what your agent really did and shows which actions would have gone differently: which refunds, cancellations and payments, and how much money. It runs on your machine, keeps a dated record of each check, and can fail your build before the change ships.
+
+- `throttle impact` replays saved requests on your current model and a new one, and shows every request where the new model calls the wrong tool or sends different arguments.
+- `throttle rehearse` runs a rule, such as "refunds over $200 need a human", over your agent's past actions and shows what it would have stopped and the money at stake.
 
 [Website](https://www.throttle-pro.com) · [Try it](#try-it) · [Test your own agent](docs/impact.md) · [Capture and replay](docs/workflow.md) · [GitHub Actions](#run-it-in-ci) · [Security](#security-model-and-data-flow)
 
