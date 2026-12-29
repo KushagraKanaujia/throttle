@@ -218,6 +218,20 @@ def _sha(text: str | bytes) -> str:
     return hashlib.sha256(text.encode("utf-8") if isinstance(text, str) else text).hexdigest()
 
 
+def _examples(order: list[int], actions: list[dict[str, Any]]) -> list[int]:
+    """The first few actions in ``order``, skipping repeats of a request already chosen when others exist."""
+    picked, said = [], set()
+    for i in order:
+        text = " ".join(str(actions[i]["request"] or "").lower().split())
+        if text and text in said:
+            continue
+        picked.append(i)
+        said.add(text)
+        if len(picked) == EXAMPLES:
+            return picked
+    return (picked + [i for i in order if i not in picked])[:EXAMPLES]
+
+
 def rehearse(actions: list[dict[str, Any]], rule_texts: Sequence[str], *, show_values: bool = False,
              currency: str | None = None, source: dict[str, Any] | None = None,
              version: str = "", now: datetime | None = None) -> dict[str, Any]:
@@ -259,12 +273,12 @@ def rehearse(actions: list[dict[str, Any]], rule_texts: Sequence[str], *, show_v
         per_day = [0] * len(days)
         for i in rows:
             per_day[index[actions[i]["day"]]] += 1
-        biggest = sorted(rows, key=lambda i: (-(actions[i]["amount"] or 0.0), i))
+        biggest = _examples(sorted(rows, key=lambda i: (-(actions[i]["amount"] or 0.0), i)), actions)
         report_rules.append({
             "id": rule["id"], "text": rule["text"], "english": rule["english"], "parsed": rule["parsed"],
             "effect": rule["effect"], "matched": len(rows), "amount": money(rows),
             "per_day": per_day, "per_tool": dict(Counter(actions[i]["tool"] for i in rows).most_common()),
-            "examples": [actions[i]["id"] for i in biggest[:EXAMPLES]],
+            "examples": [actions[i]["id"] for i in biggest],
             "tools_in_log": rule["target"] == "any" or rule["target"].lower() in {t.lower() for t in tools},
         })
     overlap = []

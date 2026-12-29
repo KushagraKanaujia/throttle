@@ -127,7 +127,7 @@ def test_demo_prints_a_plain_report(capsys) -> None:
     assert main(["rehearse", "--demo"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("DEMO   A made-up month")
-    assert "These 3 rules would have stopped 19 of 1,604 actions in the last 30 days" in out
+    assert "These 3 rules would have stopped 21 of 1,558 actions in the last 30 days" in out
     assert "Read as  refund_order where amount > 200 -> human" in out
     assert "Read as  cancel_subscription where request contains \"keep\" -> block" in out
     assert "Add --html" in out
@@ -140,8 +140,8 @@ def test_json_contract(capsys) -> None:
     assert doc["window"] == {"start": "2026-11-18", "end": "2026-12-17", "days": 30}
     assert doc["currency"] == "USD"
     t = doc["totals"]
-    assert (t["actions"], t["blocked"], t["human"], t["allowed"]) == (1604, 19, 15, 0)
-    assert t["untouched"] == 1604 - 19 - 15
+    assert (t["actions"], t["blocked"], t["human"], t["allowed"]) == (1558, 21, 15, 0)
+    assert t["untouched"] == 1558 - 21 - 15
     assert t["at_stake"] == pytest.approx(t["amount_blocked"] + t["amount_human"])
     assert [r["id"] for r in doc["rules"]] == ["R1", "R2", "R3"]
     r1 = doc["rules"][0]
@@ -149,8 +149,8 @@ def test_json_contract(capsys) -> None:
     assert len(r1["per_day"]) == 30 and sum(r1["per_day"]) == 15
     assert r1["per_tool"] == {"refund_order": 15} and len(r1["examples"]) == 3
     assert doc["rules"][2]["english"] is False and doc["rules"][2]["parsed"] == doc["rules"][2]["text"]
-    assert len(doc["days"]) == 30 and sum(d["actions"] for d in doc["days"]) == 1604
-    assert len(doc["actions"]) == 19 + 15 and all("request" not in a for a in doc["actions"])
+    assert len(doc["days"]) == 30 and sum(d["actions"] for d in doc["days"]) == 1558
+    assert len(doc["actions"]) == 21 + 15 and all("request" not in a for a in doc["actions"])
     assert re.fullmatch(r"[0-9a-f]{64}", doc["rules_sha256"]) and re.fullmatch(r"[0-9a-f]{64}", doc["source"]["sha256"])
     assert doc["overlap"] == []
 
@@ -256,9 +256,9 @@ def test_rules_file(tmp_path, capsys) -> None:
 
 
 def test_fail_on_for_ci(capsys) -> None:
-    assert main(["rehearse", "--demo", "--fail-on", "18"]) == 1
-    assert "more than --fail-on 18" in capsys.readouterr().err
-    assert main(["rehearse", "--demo", "--fail-on", "19"]) == 0
+    assert main(["rehearse", "--demo", "--fail-on", "20"]) == 1
+    assert "more than --fail-on 20" in capsys.readouterr().err
+    assert main(["rehearse", "--demo", "--fail-on", "21"]) == 0
 
 
 def test_days_keeps_the_end_of_the_log(capsys) -> None:
@@ -290,8 +290,8 @@ def test_demo_page(tmp_path, capsys) -> None:
     page = target.read_text()
     assert page.startswith("<!DOCTYPE html>")
     assert "Made-up demo data" in page and "every action, customer, message and amount" in page.lower()
-    assert 'would have <span class="hl">stopped 19</span> of 1,604 actions' in page
-    assert "Throttle read it as" in page and "refund_order where amount &gt; 200 -&gt; human" in page
+    assert 'would have <span class="hl">stopped 21</span> of 1,558 actions' in page
+    assert "Throttle read it as" in page and "refund_order where amount &gt; 200 <span class=\"nb\">-&gt;</span> human" in page
     assert "Try a rule" in page and "Delivery outage" in page
     assert "Can you pause it? I want to keep my plan." in page or "keep my subscription" in page
     assert not re.search(r'(?:src|href)="(?!https://www\.throttle-pro\.com|data:|#)', page)
@@ -347,11 +347,11 @@ def test_run_summary_for_the_app(tmp_path, monkeypatch, capsys) -> None:
     doc = json.loads(path.read_text())
     assert doc["command"] == "rehearse" and doc["source"] == "rehearse_demo.json"
     result = doc["result"]
-    assert result["schema"] == "throttle.rehearse/1" and result["totals"]["blocked"] == 19
+    assert result["schema"] == "throttle.rehearse/1" and result["totals"]["blocked"] == 21
     assert [r["text"] for r in result["rules"]] == list(rehearse.DEMO_RULES)
     assert "actions" not in result
     text = path.read_text()
-    assert "keep my" not in text and "C-20417" not in text and "A-10730" not in text
+    assert "keep my" not in text and "C-20417" not in text and "A-10740" not in text
 
 
 def test_demo_data_is_reproducible() -> None:

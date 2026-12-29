@@ -14,16 +14,16 @@ throttle rehearse actions.jsonl --rules rules.txt --json
 ```
 
 ```text
-REHEARSAL   3 rules   1,604 actions   Nov 18 to Dec 17, 2026
+REHEARSAL   3 rules   1,558 actions   Nov 18 to Dec 17, 2026
 
-These 3 rules would have stopped 19 of 1,604 actions in the last 30 days and
-sent 15 more to a person, with $4,649 at stake.
+These 3 rules would have stopped 21 of 1,558 actions in the last 30 days and
+sent 15 more to a person, with $4,396 at stake.
 Throttle replayed what the agent already did. Nothing was run, sent or changed.
 
 R1  refunds over $200 need a human
     Read as  refund_order where amount > 200 -> human
-    15 actions to a person   $4,369   most on Dec 3 (7)
-    A-10730    Dec 3 10:28   refund_order                 $399.60
+    15 actions to a person   $4,116   most on Dec 3 (6)
+    A-10740    Dec 3 12:27   refund_order                 $399.60
 ```
 
 The demo data is made up: the meal-kit company, its customers, their messages and the money. It shows how a rehearsal works. It is not a result.
@@ -35,7 +35,7 @@ Rehearse each time you add a rule, or change the model, the prompt or a tool. Ke
 One JSON object per line, or a JSON array, or `{"actions": [...]}`. `throttle rehearse --example` prints five lines to start from.
 
 ```json
-{"id": "A-10730", "time": "2026-12-03T10:28:11-08:00", "tool": "refund_order", "arguments": {"order_id": "O-55120", "refund_amount": 399.6}, "amount": 399.6, "currency": "USD", "customer": "C-20417", "agent": "chat-agent", "request": "None of my last 5 deliveries were right.", "outcome": "ok"}
+{"id": "A-10720", "time": "2026-12-03T10:02:11-08:00", "tool": "refund_order", "arguments": {"order_id": "O-55120", "refund_amount": 319.68}, "amount": 319.68, "currency": "USD", "customer": "C-20417", "agent": "chat-agent", "request": "You've charged me for 4 boxes I never got.", "outcome": "ok"}
 ```
 
 | Field | Required | What it is |
@@ -124,7 +124,7 @@ The terminal report fits in 80 columns: the verdict, then each rule as written, 
 | `window` | `start` and `end` dates and the number of `days` |
 | `currency` | The currency of every amount |
 | `totals` | `actions`, `with_amount`, `amount`, `blocked`, `human`, `allowed`, `untouched`, `amount_blocked`, `amount_human`, `at_stake` (blocked plus human) |
-| `rules[]` | `id` (R1, R2...), `text`, `english`, `parsed`, `effect`, `matched`, `amount`, `per_day` (one count per day of the window), `per_tool`, `examples` (up to three action IDs, largest amount first), `tools_in_log` (false when the rule names a tool no action uses) |
+| `rules[]` | `id` (R1, R2...), `text`, `english`, `parsed`, `effect`, `matched`, `amount`, `per_day` (one count per day of the window), `per_tool`, `examples` (up to three action IDs, largest amount first, skipping a request text already shown), `tools_in_log` (false when the rule names a tool no action uses) |
 | `rules_sha256` | SHA-256 of the parsed rules, one per line |
 | `overlap[]` | Pairs of rules that match the same actions: `{"rules": ["R1", "R3"], "actions": 2}` |
 | `days[]` | Per day: `date`, `actions`, `blocked`, `human`, `amount_blocked`, `amount_human` |
@@ -160,7 +160,7 @@ The demo page and demo terminal report show request text, because every message 
 
 ## The demo
 
-`throttle rehearse --demo` uses `src/throttle/own/rehearse_demo.json`: 1,604 made-up actions from 30 days of a meal-kit subscription's support agent, the world of `throttle impact --demo`. It has a weekday rhythm, a quiet Thanksgiving, a delivery outage on December 3 with the refunds that follow, a few repeat customers, refunds over $200, one customer refunded five times in a day, and cancellations from people who wrote that they wanted to keep their plan. The default rules are:
+`throttle rehearse --demo` uses `src/throttle/own/rehearse_demo.json`: 1,558 made-up actions from 30 days of a meal-kit subscription's support agent, the world of `throttle impact --demo`. It has a weekday rhythm, a quiet Thanksgiving, a delivery outage on December 3 with the refunds that follow, a few repeat customers, refunds over $200, one customer refunded five times in a day, and cancellations from people who wrote that they wanted to keep their plan. The default rules are:
 
 ```text
 refunds over $200 need a human
@@ -189,15 +189,15 @@ When the Throttle desktop app is on the computer (the folder `~/.throttle/app/ru
     "demo": false,
     "window": {"start": "2026-11-18", "end": "2026-12-17", "days": 30},
     "currency": "USD",
-    "totals": {"actions": 1604, "with_amount": 358, "amount": 23166.37, "blocked": 19, "human": 15,
-               "allowed": 0, "untouched": 1570, "amount_blocked": 280.42, "amount_human": 4368.96,
-               "at_stake": 4649.38},
+    "totals": {"actions": 1558, "with_amount": 341, "amount": 21333.98, "blocked": 21, "human": 15,
+               "allowed": 0, "untouched": 1522, "amount_blocked": 280.42, "amount_human": 4115.88,
+               "at_stake": 4396.3},
     "rules": [{"id": "R1", "text": "refunds over $200 need a human",
                "parsed": "refund_order where amount > 200 -> human", "effect": "human",
-               "matched": 15, "amount": 4368.96, "per_day": [0, 1, 0, "...one count per day"]}],
+               "matched": 15, "amount": 4115.88, "per_day": [0, 1, 1, "...one count per day"]}],
     "overlap": [],
-    "days": [{"date": "2026-11-18", "actions": 56, "blocked": 0, "human": 0}],
-    "source": {"name": "actions.jsonl", "sha256": "d6c9..."},
+    "days": [{"date": "2026-11-18", "actions": 57, "blocked": 1, "human": 0}],
+    "source": {"name": "actions.jsonl", "sha256": "efe5..."},
     "rules_sha256": "5263..."
   }
 }

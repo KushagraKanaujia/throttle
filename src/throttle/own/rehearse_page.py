@@ -40,9 +40,14 @@ DEMO_TRIES = (
     "refunds over $100 need a human",
     "anything over $400 needs a human",
     "no more than 2 refunds per customer per day",
-    "any where agent == email-agent and tool == cancel_subscription -> human",
+    "cancel_subscription where agent == email-agent -> human",
     "block refunds when the customer says guests",
 )
+
+
+def _code(rule: str) -> str:
+    """A parsed rule as HTML, with the arrow kept on one line."""
+    return _e(rule).replace(" -&gt; ", ' <span class="nb">-&gt;</span> ')
 
 
 def _ticks(top: int) -> list[int]:
@@ -55,6 +60,13 @@ def _ticks(top: int) -> list[int]:
                 s = step * m
                 return [s * i for i in range(0, -(-top // s) + 1)]
         step *= 10
+
+
+def _scale(top: int) -> tuple[list[int], float]:
+    """Ticks up to the tallest column, and a scale a little above it, so no headroom is wasted."""
+    room = max(top, 1) * 1.1
+    ticks = [t for t in _ticks(top) if t <= room]
+    return ticks, max(room, ticks[-1])
 
 
 def _weekday(iso: str) -> str:
@@ -82,9 +94,8 @@ def _timeline(doc: Mapping[str, Any], notes: Mapping[str, str]) -> str:
     visible next to days with a hundred or more. Both scales are labelled."""
     cur = doc["currency"]
     days = doc["days"]
-    up_ticks = _ticks(max(d["actions"] for d in days))
-    dn_ticks = _ticks(max(d["blocked"] + d["human"] for d in days))
-    up, dn = up_ticks[-1], dn_ticks[-1]
+    up_ticks, up = _scale(max(d["actions"] for d in days))
+    dn_ticks, dn = _scale(max(d["blocked"] + d["human"] for d in days))
     peak = max(range(len(days)), key=lambda i: (days[i]["actions"], -i))
     first_note = next(iter(notes.values()), None)
     labels = _axis_labels([d["date"] for d in days])
@@ -137,7 +148,7 @@ def _timeline(doc: Mapping[str, Any], notes: Mapping[str, str]) -> str:
       <div class="tip" role="status" aria-live="polite" hidden></div>
     </div>
     <details class="numbers">
-      <summary>Show the numbers</summary>
+      <summary><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Show the numbers</summary>
       <div class="scroll"><table>
         <thead><tr><th scope="col">Day</th><th scope="col" class="num">Actions</th><th scope="col" class="num">Stopped</th>
         <th scope="col" class="num">To a person</th><th scope="col" class="num">At stake</th></tr></thead>
@@ -179,14 +190,15 @@ def _rules(doc: Mapping[str, Any], by_id: Mapping[str, Mapping[str, Any]], value
         overlap.setdefault(b, []).append((a, o["actions"]))
     rows = []
     for r in doc["rules"]:
-        cls, chip, verb = EFFECT[r["effect"]]
+        cls, _, verb = EFFECT[r["effect"]]
         read_as = ""
         if r["english"] or r["parsed"] != r["text"]:
-            read_as = (f'<p class="read"><span>Throttle read it as</span><code>{_e(r["parsed"])}</code></p>')
+            read_as = (f'<p class="read"><span>Throttle read it as</span><code>{_code(r["parsed"])}</code></p>')
         else:
             read_as = '<p class="read"><span>Written in the rule language. Read exactly as written.</span></p>'
         shared = "".join(f"<li>{n:,} also match {_e(other)}</li>" for other, n in overlap.get(r["id"], []))
-        shared_html = f'<ul class="shared">{shared}</ul>' if shared else ""
+        shared_html = (f'<ul class="shared">{shared}</ul>' if shared else
+                       '<p class="shared">No action here matches another rule.</p>' if len(doc["rules"]) > 1 else "")
         warn = ("" if r["tools_in_log"] else
                 '<p class="warn">No action in this log uses that tool. Check the name.</p>')
         examples = "".join(_example(by_id[k], cur, values) for k in r["examples"] if k in by_id)
@@ -197,8 +209,7 @@ def _rules(doc: Mapping[str, Any], by_id: Mapping[str, Mapping[str, Any]], value
         rows.append(f"""
       <article class="rule {cls}" aria-labelledby="{_e(r['id'])}-t">
         <div class="r-what">
-          <p class="r-id"><span class="rid">{_e(r['id'])}</span><span class="chip {cls}">{_e(chip)}</span></p>
-          <h3 id="{_e(r['id'])}-t"{'' if r['english'] else ' class="as-code"'}>{_e(r['text'])}</h3>
+          <h3 id="{_e(r['id'])}-t"{'' if r['english'] else ' class="as-code"'}><span class="rid">{_e(r['id'])}</span> {_e(r['text']) if r['english'] else _code(r['text'])}</h3>
           {read_as}{warn}{shared_html}
         </div>
         <div class="r-did">
@@ -315,7 +326,7 @@ def _try(doc: Mapping[str, Any], actions: Sequence[Mapping[str, Any]], values: b
 def _record(doc: Mapping[str, Any], values: bool) -> str:
     made = datetime.fromisoformat(doc["made"])
     t = doc["totals"]
-    rules = "".join(f"<li><span>{_e(r['id'])}</span><code>{_e(r['parsed'])}</code></li>" for r in doc["rules"])
+    rules = "".join(f"<li><span>{_e(r['id'])}</span><code>{_code(r['parsed'])}</code></li>" for r in doc["rules"])
     notes = [
         "Throttle checked every rule against every action in the log, in time order. A rate rule such as "
         "“per customer per day > 3” lets the first three through and catches the ones after. When an action "
@@ -371,7 +382,7 @@ def _headline(doc: Mapping[str, Any]) -> tuple[str, str]:
         title = f"{these} would not have touched any of the {t['actions']:,} actions"
     lead = ""
     if t["at_stake"]:
-        lead = f"{_e(money(t['at_stake'], cur))} was at stake between {_e(span(doc))}. "
+        lead = f"{_e(money(t['at_stake'], cur))} was at stake from {_e(span(doc))}. "
     else:
         lead = f"The log runs {_e(span(doc))}. "
     lead += "Throttle replayed what the agent already did. Nothing was run, sent or changed."
@@ -405,7 +416,7 @@ def render(doc: Mapping[str, Any], actions: Sequence[Mapping[str, Any]], *, valu
 @font-face {{ font-family: "Hanken Grotesk"; src: url("{scan_page._font('hanken-grotesk-latin.woff2')}") format("woff2"); font-weight: 400 700; font-display: block; }}
 @font-face {{ font-family: "JetBrains Mono"; src: url("{scan_page._font('jetbrains-mono-latin.woff2')}") format("woff2"); font-weight: 100 800; font-display: block; }}
 {scan_page._CSS}
-{_CSS}
+{_CSS}{_DEMO_PRINT if demo else ""}
 </style>
 </head>
 <body>
@@ -432,6 +443,11 @@ def render(doc: Mapping[str, Any], actions: Sequence[Mapping[str, Any]], *, valu
 <script>{_JS}</script>
 </body>
 </html>
+"""
+
+
+_DEMO_PRINT = """
+@page { @top-left { content: "Made-up demo data \\00B7  Throttle rule rehearsal"; font: 9pt sans-serif; color: #A82510; } }
 """
 
 
@@ -486,6 +502,8 @@ _JS = r"""
     strip.addEventListener('pointerleave', function () { note.textContent = base; });
   });
 
+  var table = document.querySelector('.numbers');
+  if (table) window.addEventListener('beforeprint', function () { table.open = true; });
   var printBtn = document.querySelector('.print');
   if (printBtn) printBtn.addEventListener('click', function () { window.print(); });
 
@@ -516,6 +534,16 @@ _JS = r"""
   }
   function say(text, cls) { read.textContent = ''; read.className = 'rule-read' + (cls ? ' ' + cls : '');
     if (typeof text === 'string') read.textContent = text; else read.appendChild(text); }
+  // A half-typed rule keeps the last result on screen, dimmed, so nothing jumps while you type.
+  function stale() { copy.hidden = true; if (!out.hidden) { out.classList.add('stale'); out.setAttribute('aria-hidden', 'true'); } }
+  function sayError(message) {
+    var at = message.lastIndexOf('rule language: ');
+    if (at === -1) { say(message, 'bad'); return; }
+    var frag = document.createDocumentFragment(), code = document.createElement('code');
+    frag.appendChild(document.createTextNode(message.slice(0, at + 15)));
+    code.textContent = message.slice(at + 15); frag.appendChild(code);
+    say(frag, 'bad');
+  }
   var timer = null, current = null;
   function run() {
     var text = input.value.trim();
@@ -526,22 +554,27 @@ _JS = r"""
     try { rule = R.read(text, D.tools); }
     catch (e) {
       if (!(e instanceof R.RuleError)) throw e;
-      out.hidden = true; copy.hidden = true; say(e.message, 'bad'); return;
+      stale(); sayError(e.message); return;
     }
     if (!D.values && needsValues(rule)) {
-      out.hidden = true; copy.hidden = true;
+      stale();
       say('This page was saved without request text, argument values and customer IDs, so it cannot test ' +
           'that condition. Run throttle rehearse with --show-values to include them.', 'bad');
       return;
     }
     var frag = document.createDocumentFragment(), lab = document.createElement('span'), code = document.createElement('code');
     lab.textContent = rule.english ? 'Read as ' : 'Rule ';
-    code.textContent = rule.parsed; frag.appendChild(lab); frag.appendChild(code);
+    rule.parsed.split(' -> ').forEach(function (part, i) {
+      if (i) { var nb = document.createElement('span'); nb.className = 'nb'; nb.textContent = '->';
+        code.appendChild(document.createTextNode(' ')); code.appendChild(nb); code.appendChild(document.createTextNode(' ')); }
+      code.appendChild(document.createTextNode(part));
+    });
+    frag.appendChild(lab); frag.appendChild(code);
     say(frag, 'ok');
     var hit = R.matches(rule, actions), rows = [], per = D.days.map(function () { return 0; }), sum = 0;
     actions.forEach(function (a, i) { if (hit[i]) { rows.push(a); per[a.day]++; sum += a.amount || 0; } });
     current = text;
-    out.hidden = false; copy.hidden = false;
+    out.hidden = false; copy.hidden = false; out.removeAttribute('aria-hidden');
     out.className = 'try-out e-' + rule.effect;
     nEl.textContent = rows.length.toLocaleString('en-US');
     wEl.textContent = (rows.length === 1 ? 'action ' : 'actions ') + VERB[rule.effect];
@@ -584,7 +617,8 @@ _JS = r"""
 
 
 _CSS = r"""
-:root { --pass: #B3A6A2; --plot: 240px; }
+:root { --pass: #918280; --plot: 240px; }
+.nb { white-space: nowrap; }
 .intro { padding: clamp(40px, 6vw, 80px) 0 clamp(32px, 4vw, 48px); }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; font: 500 .8125rem/1.4 var(--mono); color: var(--soft); }
 .flag { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 10px; border-radius: 99px;
@@ -628,7 +662,7 @@ _CSS = r"""
 .up { align-items: flex-end; }
 .dn { align-items: flex-start; }
 .stack { display: block; width: min(64%, 22px); height: calc(var(--t) * 100%); border-radius: 4px 4px 0 0; background: var(--pass); }
-.col.on .stack { background: #998B87; }
+.col.on .stack { background: #7E6F6B; }
 .drop { display: flex; flex-direction: column; gap: 2px; width: min(64%, 22px); height: calc(var(--c) * 100%); padding-top: 2px; }
 .seg { display: block; min-height: 3px; flex-basis: 0; }
 .drop > .seg:last-child { border-radius: 0 0 4px 4px; }
@@ -651,21 +685,23 @@ _CSS = r"""
 .tip .t-b::before, .tip .t-h::before { content: ""; width: 10px; height: 2px; align-self: center; background: var(--red); }
 .tip .t-h::before { background: var(--ink); }
 .numbers { margin-top: 28px; }
-.numbers summary { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; font-weight: 600; font-size: .9375rem; }
-.numbers summary::marker { color: var(--soft); }
+.numbers summary { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding-right: 4px; cursor: pointer;
+  font-weight: 600; font-size: .9375rem; list-style: none; }
+.numbers summary::-webkit-details-marker { display: none; }
+.numbers summary svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+  stroke-linejoin: round; transition: transform 160ms var(--out); }
+.numbers[open] summary svg { transform: rotate(90deg); }
+@media (hover: hover) { .numbers summary:hover { text-decoration: underline; text-underline-offset: .22em; } }
 .numbers table { min-width: 520px; margin-top: 8px; }
 .numbers td, .numbers th { padding: 10px 20px 10px 0; font-size: .9375rem; }
 
 .rules { border-top: 1px solid var(--line); }
 .rule { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px 56px; padding: 36px 0; border-bottom: 1px solid var(--line); }
-.r-id { display: flex; align-items: center; gap: 10px; }
+
 .rid { font: 600 .8125rem/1 var(--mono); color: var(--soft); }
-.chip { display: inline-block; padding: 4px 10px; border-radius: 99px; font: 700 .75rem/1.3 var(--body); }
-.chip.blk { background: var(--red); color: var(--ink); }
-.chip.hum { background: var(--ink); color: var(--white); }
-.chip.alw { background: #D8EBDD; color: #1E5631; }
 .rule h3.as-code { font: 500 clamp(1rem, 1.5vw, 1.1875rem)/1.45 var(--mono); letter-spacing: 0; overflow-wrap: anywhere; }
-.rule h3 { margin-top: 16px; font: 600 clamp(1.25rem, 1.9vw, 1.625rem)/1.25 var(--body); letter-spacing: -.01em; }
+.rule h3 .rid { margin-right: .35em; font: 600 .8125rem/1 var(--mono); color: var(--soft); vertical-align: .2em; letter-spacing: 0; }
+.rule h3 { font: 600 clamp(1.25rem, 1.9vw, 1.625rem)/1.25 var(--body); letter-spacing: -.01em; }
 .read { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
 .read span { font-size: .8125rem; color: var(--soft); }
 .read code { align-self: flex-start; max-width: 100%; padding: 8px 12px; border-radius: 8px; background: var(--white);
@@ -725,6 +761,8 @@ _CSS = r"""
 .rule-read.bad { color: #FFB59E; }
 .try-out { margin-top: 20px; padding-top: 24px; border-top: 1px solid #3A2E2B; }
 .try-out[hidden] { display: none; }
+.try-out.stale { opacity: .35; transition: opacity 160ms var(--out); }
+.rule-read.bad code { color: var(--white); font-size: .875rem; }
 .try-figs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: #C9BBB6; }
 .try-figs strong { font: 500 clamp(2.25rem, 4vw, 3.25rem)/1 var(--head); letter-spacing: -.035em; color: var(--white); font-variant-numeric: proportional-nums; }
 .e-block .try-figs strong { color: var(--red); }
@@ -738,7 +776,7 @@ _CSS = r"""
 .tu { align-items: flex-end; border-bottom: 1px solid #6A5650; }
 .td { align-items: flex-start; padding-top: 2px; }
 .tc .ghost, .tc .hit { display: block; width: min(64%, 18px); height: calc(var(--t) * 100%); }
-.tc .ghost { background: #4A3A35; border-radius: 3px 3px 0 0; }
+.tc .ghost { background: #7A6660; border-radius: 3px 3px 0 0; }
 .tc .hit { background: #F3ECE9; border-radius: 0 0 3px 3px; transition: height 220ms var(--out); }
 .e-block .tc .hit { background: var(--red); }
 .e-allow .tc .hit { background: #8FC7A0; }
@@ -796,7 +834,7 @@ _CSS = r"""
 @media print {
   .try, .print-row, .numbers summary { display: none; }
   .numbers { display: block; }
-  .chart, .strip, .key, .flag, .chip { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .chart, .strip, .key, .flag { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .rule, .record, .chart { break-inside: avoid; }
 }
 """

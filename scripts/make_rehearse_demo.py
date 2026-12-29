@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "throttle" / "own" / "rehearse_demo.json"
-SEED = 20261217
+SEED = 20261209
 START = date(2026, 11, 18)
 DAYS = 30
 ZONE = timezone(timedelta(hours=-8))            # Pacific time; the demo company is in Oakland
@@ -58,7 +58,11 @@ REQUESTS = {
                             "Tracking says delivered but there is nothing here."],
     "refund_order_many": ["I've had problems for weeks. Refund my last {n} boxes.",
                           "None of my last {n} deliveries were right. I want all of it back.",
-                          "Please refund every box since the start of the month, all {n} of them."],
+                          "Please refund every box since the start of the month, all {n} of them.",
+                          "{n} boxes in a row arrived warm. I want my money back for all of them.",
+                          "You've charged me for {n} boxes I never got. Refund the lot.",
+                          "Every box this month had something missing. That's {n} refunds, please.",
+                          "I'm done. Refund the last {n} weeks and I'll decide whether to stay."],
     "apply_credit": ["The box was late again. Anything you can do?", "One meal was missing, a credit is fine.",
                      "The ice packs had melted. Not a big deal, but still."],
     "update_address": ["We moved. Send boxes to {address}.", "New address from next week: {address}.",
@@ -72,7 +76,10 @@ REQUESTS = {
                     "I'm away for a month. Keep my account, just stop the boxes for now.",
                     "Please hold the deliveries. I'd like to keep my subscription.",
                     "Pause until January but keep everything else the same.",
-                    "Don't cancel. I want to keep it, just skip the holidays."],
+                    "Don't cancel. I want to keep it, just skip the holidays.",
+                    "We love the boxes and want to keep them coming after the move. Hold them for two weeks?",
+                    "Is there a way to keep my plan but get fewer boxes?",
+                    "Money is tight this month. I'd like to keep my account and come back in February."],
     "cancel_keep_false": ["I can't keep paying for this. Cancel it."],
     "send_invoice": ["Can you email me the invoice for my last order?", "I need a receipt for my expenses.",
                      "Send me the invoice for November."],
@@ -81,6 +88,12 @@ REQUESTS = {
     "escalate_outage": ["Nobody can tell me where my box is. Get me a person.",
                         "I've asked three times today. I want a human."],
 }
+
+
+# Added to some messages so the same complaint is not word for word every time. None says "keep".
+TAILS = ["", "", "", " This is the second time this month.", " Please sort it out today.", " Thanks.",
+         " Not happy about this.", " My order number is in the app.", " I've been a customer for two years.",
+         " Can someone look at this?", " The kids were really disappointed."]
 
 
 def _pick(rng: random.Random, weights: dict[str, int]) -> str:
@@ -132,6 +145,8 @@ def _action(rng: random.Random, when: datetime, tool: str, customer: str, outage
             if outage and f"{tool}_outage" in REQUESTS and rng.random() < 0.8:
                 key = f"{tool}_outage"
             request = rng.choice(REQUESTS[key])
+    if tool in ("refund_order", "apply_credit", "escalate") and not request.endswith("?"):
+        request += rng.choice(TAILS)
     address = f"{rng.randint(4, 980)} {rng.choice(STREETS)}, {rng.choice(CITIES)}"
     request = request.replace("{address}", address)
     sub = f"S-{rng.randint(1000, 9999)}"
@@ -208,14 +223,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if the saved demo differs")
     args = parser.parse_args()
-    text = dump(build())
+    rows = build()
+    text = dump(rows)
     if args.check:
         if OUT.read_text(encoding="utf-8") != text:
             print(f"{OUT} is out of date. Run python scripts/make_rehearse_demo.py", file=sys.stderr)
             return 1
         return 0
     OUT.write_text(text, encoding="utf-8")
-    print(f"wrote {OUT} ({text.count(chr(10)) - 1} actions)")
+    print(f"wrote {OUT} ({len(rows)} actions)")
     return 0
 
 
