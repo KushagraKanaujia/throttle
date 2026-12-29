@@ -87,6 +87,17 @@ It flags the wrong tool, a wrong value in any argument you list, a missing call 
 
 To skip writing the answers by hand, [capture your app's requests and replay them](docs/workflow.md) on the new model. Then list only the request IDs and the tools you expect. [Full format](docs/impact.md).
 
+## Rehearse a rule before it goes live
+
+Write a rule for your agent, then see what it would have done to the actions your agent already took. Not released yet: it is on the development branch after 0.9.2.
+
+```sh
+throttle rehearse --demo --html
+throttle rehearse actions.jsonl --rule 'refunds over $200 need a human'
+```
+
+`rehearse` replays a log of tool calls against your rules and reports which actions each rule would have stopped or sent to a person, and the money they moved. Rules can be plain English, always echoed back in a small rule language such as `refund_order where amount > 200 -> human`, or written in that language directly. `--html` saves one page with a day-by-day timeline and a box to try new rules on the same actions, offline. The demo's company, customers and money are made up. Request text and argument values stay hidden unless you add `--show-values`. [Log format and rule language](docs/rehearse.md).
+
 ## How it works
 
 1. **Capture.** Point your app at a local proxy. It passes each call through and keeps a redacted copy.
@@ -99,6 +110,7 @@ To skip writing the answers by hand, [capture your app's requests and replay the
 | --- | --- |
 | Did it pick the right tool, or the right route? | [`throttle impact`](docs/impact.md) |
 | Did the shape of the answer change? | [`throttle contract`](docs/contract.md) |
+| What would a new rule have stopped last month? | [`throttle rehearse`](docs/rehearse.md) |
 | Can the agent act without touching anything real? | [`throttle sandbox`](docs/sandbox.md) |
 | Can my coding agent run these checks as tools? | [`throttle mcp`](docs/mcp.md) |
 | Can this server handle tool calls at all? | [`throttle toolcheck`](docs/toolcheck.md) |
@@ -163,7 +175,7 @@ It writes `throttle-scan.html` with a shutdown calendar, the settings to change,
 
 ## Docs
 
-[Test tool calls and routes](docs/impact.md) · [Full workflow](docs/workflow.md) · [Output contracts](docs/contract.md) · [Drift](docs/drift.md) · [Confidence](docs/confidence.md) · [Serving benchmarks](docs/workflow.md#serving-your-own-model) · [Measured results](docs/workflow.md#receipts) · [Changelog](CHANGELOG.md)
+[Test tool calls and routes](docs/impact.md) · [Rehearse rules](docs/rehearse.md) · [Full workflow](docs/workflow.md) · [Output contracts](docs/contract.md) · [Drift](docs/drift.md) · [Confidence](docs/confidence.md) · [Serving benchmarks](docs/workflow.md#serving-your-own-model) · [Measured results](docs/workflow.md#receipts) · [Changelog](CHANGELOG.md)
 
 ## Contributing
 
