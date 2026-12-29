@@ -398,6 +398,7 @@ class ParserAndPlanTests(unittest.TestCase):
             {
                 "impact",
                 "sandbox",
+                "mcp",
                 "scan",
                 "plan",
                 "smoke",

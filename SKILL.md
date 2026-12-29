@@ -21,6 +21,7 @@ The person who asked you is the owner. Do the setup below, then show them the re
 | Changed argument values, `high_risk`, `ignore_arguments`, `--show-values` | no | yes |
 | Repeated runs (`current_runs`, `candidate_runs`, unstable cases) | no | yes |
 | `throttle sandbox` and `throttle.own.sandbox` record-only fake tools | no | yes |
+| `throttle mcp` server | no | yes |
 
 Before you use a feature from the right-hand column, check that it is there: `throttle impact --help` lists `--html` and `--show-values`, and `throttle sandbox --help` works. If it is missing, use the 0.9.2 path given in each step and tell the owner which part you skipped.
 
@@ -136,6 +137,8 @@ Lead with the verdict, then the worst case, in plain words:
 - Unstable cases, with how many runs were right.
 
 Quote IDs, tools and counts from Throttle's output. Do not work them out yourself. A pass covers these requests only. It does not prove the new model is safe on all traffic, and it never switches the model.
+
+After 0.9.2, `throttle mcp` also serves `throttle_impact`, `throttle_scan` and `throttle_sandbox_tools` as MCP tools, read-only and offline. Ask the owner before adding it to their coding agent's settings.
 
 ## Ask first
 

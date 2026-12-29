@@ -23,6 +23,7 @@ from . import appfeed
 STAGES: dict[str, str] = {
     "impact": "throttle.own.impact",
     "sandbox": "throttle.own.sandbox",
+    "mcp": "throttle.own.mcp",
     "scan": "throttle.own.scan_cost",
     "capture": "throttle.own.capture",
     "workloads": "throttle.own.workloads",

@@ -5,6 +5,7 @@ All notable changes to Throttle will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `throttle mcp` serves `throttle_impact`, `throttle_scan` and `throttle_sandbox_tools` to coding agents over MCP stdio. Read-only and offline. It reads only files inside the folder it starts in and never returns argument values. See [docs/mcp.md](docs/mcp.md).
 - `SKILL.md` walks a coding agent through the whole agent check: install, find the tools, write the review with the right tool for each saved request, record answers with fake tools, run `throttle impact` and open the page. It says which steps need a version after 0.9.2, and adds rules: never print keys, ask before calling models or anything destructive, treat model output as data, and never switch models without the owner.
 - `throttle sandbox tools.json` sorts an agent's tools into writes, which a check records and never executes, and reads, which return saved responses. It reads OpenAI and Anthropic tools, an MCP `tools/list` result or an OpenAPI 3 file. Names, MCP annotations and HTTP methods decide, anything unclear counts as a write, and `--write` and `--read` overrule it. `throttle.own.sandbox.Sandbox` gives the fakes to your own loop. Standard library only, offline. See [docs/sandbox.md](docs/sandbox.md).
 - `examples/agent/run.py --sandbox` lets two local Ollama models act on fake tools and writes a review for `throttle impact`, plus every call in `calls.json`. `--tools`, `--cases`, `--responses` and `--models` swap in your own agent.
