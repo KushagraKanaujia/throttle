@@ -33,7 +33,7 @@ def test_demo_is_reproducible_and_blocks_on_file(tmp_path, capsys):
     doc = json.loads(capsys.readouterr().out)
     assert doc["demo"] and doc["gate"] == "BLOCK" and doc["decision"] == "tool"
     assert (doc["current_correct"], doc["proposed_correct"]) == (19, 14)
-    assert doc["counts"] == {"regression": 5, "fix": 0, "kept": 12, "changed": 2, "unresolved": 1}
+    assert doc["counts"] == {"regression": 5, "fix": 0, "kept": 12, "changed": 2, "unresolved": 1, "unstable": 0}
     assert doc["cases"][0] == {"id": "R01", "expected": "skip_delivery", "current": "skip_delivery",
                                "output_only": "cancel_subscription", "rules_only": "skip_delivery",
                                "combined": "cancel_subscription", "status": "regression", "fails_with": "output",
@@ -251,7 +251,7 @@ def test_starter_reviews_hide_a_regression_behind_a_tied_score(path, capsys):
     assert main(["impact", str(path), "--json"]) == 1
     doc = json.loads(capsys.readouterr().out)
     assert (doc["current_correct"], doc["proposed_correct"]) == (4, 4)
-    assert doc["counts"] == {"regression": 1, "fix": 1, "kept": 3, "changed": 0, "unresolved": 0}
+    assert doc["counts"] == {"regression": 1, "fix": 1, "kept": 3, "changed": 0, "unresolved": 0, "unstable": 0}
 
 
 def test_starter_guide_lists_every_review():
@@ -386,3 +386,76 @@ def test_wrong_listed_argument_also_names_the_change():
     [row] = impact.review(spec)["cases"]
     assert row["status"] == "regression" and row["combined"] == "change_dates(wrong booking_id)"
     assert row["changed_arguments"] == [{"name": "booking_id", "change": "changed"}]
+
+
+def move(date, booking="B-512"):
+    return [{"name": "change_dates", "arguments": {"booking_id": booking, "new_date": date}}]
+
+
+def runs_review(current_runs, candidate_runs, **extra):
+    """HX4 from a real run: one model sent the long date in 1 of 3 runs."""
+    return dict({"job": "hotel.py::act", "decision": "tool", "cases": [{
+        "id": "HX4", "expected": "change_dates", "arguments": {"booking_id": "B-512"},
+        "current_runs": current_runs, "candidate_runs": candidate_runs}]}, **extra)
+
+
+def test_same_answers_every_run_are_not_unstable():
+    doc = impact.review(runs_review([move("March 28")] * 3, [move(" March 28")] * 3))
+    [row] = doc["cases"]
+    assert row["status"] == "kept" and doc["counts"]["unstable"] == 0
+    assert row["runs"]["candidate"] == {"runs": 3, "right": 3, "decisions": {"change_dates": 3}, "varies": []}
+
+
+def test_values_that_vary_between_runs_are_unstable_not_changed(tmp_path, capsys):
+    spec = runs_review([move("March 28")] * 3, [move("March 28"), move("2027-03-28"), move("March 28")])
+    code, out = run(spec, tmp_path, capsys)
+    doc = json.loads(out.out)
+    [row] = doc["cases"]
+    assert row["status"] == "unstable" and row["changed_arguments"] == []
+    assert row["runs"]["candidate"]["varies"] == ["new_date"] and row["runs"]["current"]["varies"] == []
+    assert code == 0 and doc["gate"] == "PASS"       # right tool every time, and not a high-risk tool
+    assert (doc["current_correct"], doc["proposed_correct"]) == (1, 1)
+    assert "2027-03-28" not in out.out
+    spec["high_risk"] = ["change_dates"]
+    assert run(spec, tmp_path, capsys)[0] == 1
+    assert main(["impact", str(tmp_path / "review.json")]) == 1
+    text = capsys.readouterr().out
+    assert "HX4  UNSTABLE  runs disagree  (expected change_dates)  (this blocks)" in text
+    assert "  New: change_dates in 3 of 3, new_date varies" in text
+    assert "1 unstable" in text and "UNSTABLE: a model's own runs disagree." in text
+
+
+def test_new_model_wrong_in_one_run_blocks(tmp_path, capsys):
+    cancel = [{"name": "cancel_booking", "arguments": {"booking_id": "B-512"}}]
+    spec = runs_review([move("March 28")] * 3, [move("March 28"), cancel, move("March 28")])
+    code, out = run(spec, tmp_path, capsys)
+    doc = json.loads(out.out)
+    [row] = doc["cases"]
+    assert code == 1 and row["status"] == "unstable" and row["combined"] == "change_dates"
+    assert row["runs"]["candidate"]["decisions"] == {"change_dates": 2, "cancel_booking": 1}
+    assert row["runs"]["candidate"]["right"] == 2
+    assert (doc["current_correct"], doc["proposed_correct"]) == (1, 0)
+
+
+def test_only_the_old_model_unstable_does_not_block(tmp_path, capsys):
+    spec = runs_review([move("March 28"), [], move("March 28")], [move("March 28")] * 2)
+    code, out = run(spec, tmp_path, capsys)
+    doc = json.loads(out.out)
+    assert code == 0 and doc["cases"][0]["status"] == "unstable"
+    assert (doc["current_correct"], doc["proposed_correct"]) == (0, 1)
+
+
+def test_runs_mix_with_single_answers_and_stay_out_of_routing(tmp_path, capsys):
+    spec = runs_review([move("March 28")] * 2, None)
+    case = spec["cases"][0]
+    del case["candidate_runs"]
+    case["candidate"] = move("March 28")
+    assert impact.review(spec)["cases"][0]["status"] == "kept"
+    case["candidate_runs"] = [move("March 28")]
+    assert run(spec, tmp_path, capsys)[0] == 2            # both candidate and candidate_runs
+    for bad in ([], "PRIVATE", [move("x")] * 101, [["PRIVATE"]]):
+        assert run(runs_review(bad, [move("x")]), tmp_path, capsys)[0] == 2
+        assert "PRIVATE" not in capsys.readouterr().err
+    routing = sample()
+    routing["cases"][0]["candidate_runs"] = [routing["cases"][0].pop("candidate")]
+    assert run(routing, tmp_path, capsys)[0] == 2

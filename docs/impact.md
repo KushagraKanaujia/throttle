@@ -102,6 +102,48 @@ H01  CHANGED  change_dates: new_date changed  (high-risk tool, so this blocks)
 
 With `--json`, each changed argument also gets `current` and `candidate`, and the report has `"values_shown": true`. With `--html`, the page shows the values too and says so. Without the flag, the page shows only the argument names. The Throttle desktop app never receives values, even with the flag.
 
+## Repeated runs
+
+One run can mislead. A model can pick the right tool once and the wrong one the next time, at the same settings. MCPMark, a public benchmark, reports that its best model passed 52.56% of tasks on one try but only 33.86% when it had to pass four tries in a row.
+
+To catch this, give each model several answers per request. Use `current_runs` and `candidate_runs` in place of `current` and `candidate`. Each is a list of runs, and each run is a list of calls, like `current`:
+
+```json
+{
+  "id": "HX4",
+  "expected": "change_dates",
+  "arguments": {"booking_id": "B-512"},
+  "current_runs": [
+    [{"name": "change_dates", "arguments": {"booking_id": "B-512", "new_date": "March 28"}}],
+    [{"name": "change_dates", "arguments": {"booking_id": "B-512", "new_date": "March 28"}}],
+    [{"name": "change_dates", "arguments": {"booking_id": "B-512", "new_date": "March 28"}}]
+  ],
+  "candidate_runs": [
+    [{"name": "change_dates", "arguments": {"booking_id": "B-512", "new_date": "March 28"}}],
+    [{"name": "change_dates", "arguments": {"booking_id": "B-512", "new_date": "2027-03-28"}}],
+    [{"name": "change_dates", "arguments": {"booking_id": "B-512", "new_date": "March 28"}}]
+  ]
+}
+```
+
+You can mix the two forms, for example one saved `current` answer and three `candidate_runs`. Each side takes 1 to 100 runs. Runs work in tool reviews written by hand. Routing reviews and `--candidate` still take one answer per side.
+
+When a model's own runs disagree, on the tool or on any compared argument value, the case is **unstable**. This is kept apart from a real change between the two models:
+
+```text
+HX4  UNSTABLE  runs disagree  (expected change_dates)  (this blocks)
+  Current: change_dates in 3 of 3
+  New: change_dates in 3 of 3, new_date varies
+```
+
+- An unstable case blocks when the new model is wrong in any of its runs, or when a `high_risk` tool gets different values from run to run.
+- If only the current model disagrees with itself and the new model is right every time, it does not block.
+- A request counts toward "correct" only if the model was right in every run.
+- In `--json`, a case with more than one run has `runs`, with `runs`, `right`, `decisions` (each answer and how many runs gave it) and `varies` (argument names) for each model. The report shows the answer each model gave most often as `current` and `combined`.
+- When every run of each model agrees, the case is classified as usual, and changed arguments are compared between the two models.
+
+To record several runs from local models, see [examples/agent](../examples/agent/README.md#run-it-again).
+
 ## Test a label and a routing rule together
 
 Some apps ask the model for a label, then use a table to choose what happens. `impact` can test a change to the label, a change to the table, and both at once. This example is [examples/support/routing.json](../examples/support/routing.json).

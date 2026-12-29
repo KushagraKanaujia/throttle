@@ -28,7 +28,10 @@ _RAW_CALL = re.compile(r"<\|?(?:tool_call|function_call|python_tag)|\[TOOL_CALLS
 _TOKEN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./:@+#-]{0,159}")
 # A string counts as a number only in plain JSON form, so "02134" stays text.
 _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
-STATUSES = ("kept", "changed", "fix", "regression", "unresolved")
+STATUSES = ("kept", "changed", "fix", "regression", "unresolved", "unstable")
+TOOL_ONLY = {"changed", "unstable"}   # a routing review has one answer per side and no arguments
+MAX_RUNS = 100
+SIDES = ("current", "candidate")
 ODD_NAME = "(unusual name)"        # an argument name that is not a short identifier
 
 
@@ -237,6 +240,49 @@ def _diagnose(output_only: str, rules_only: str, expected: str) -> str:
     return "either"
 
 
+def _runs(value: Any, key: str, side: str) -> list[Any]:
+    if not isinstance(value, list) or not value or len(value) > MAX_RUNS:
+        raise ValueError(f"{key} needs {side}_runs as a list of 1 to {MAX_RUNS} runs, each a list of tool calls")
+    return value
+
+
+def _summary(results: list[tuple[str, dict[str, Any] | None]], expected: str,
+             ignore: set[str]) -> dict[str, Any]:
+    """How one model answered across its runs: each decision with its count, and arguments that vary."""
+    decisions: dict[str, int] = {}
+    for decision, _ in results:
+        decisions[decision] = decisions.get(decision, 0) + 1
+    varies: set[str] = set()
+    if len(decisions) == 1:
+        first, base = results[0]
+        for _, args in results[1:]:
+            if base is not None and args is not None:
+                varies |= {c["name"] for c in _changes(base, args, _tool_name(first), ignore, False)}
+            elif (base is None) != (args is None):
+                varies.add(ODD_NAME)
+    ordered = dict(sorted(decisions.items(), key=lambda item: -item[1]))   # most common first, stable on ties
+    return {"runs": len(results), "right": decisions.get(expected, 0), "decisions": ordered,
+            "varies": sorted(varies)}
+
+
+def _steady(summary: dict[str, Any]) -> bool:
+    return len(summary["decisions"]) == 1 and not summary["varies"]
+
+
+def _blocks(row: dict[str, Any]) -> bool:
+    """Whether one case stops the change. An unstable case blocks if the new model is ever wrong,
+    or if a high-risk tool gets different values from run to run."""
+    status = row["status"]
+    if status in ("regression", "unresolved"):
+        return True
+    if status == "changed":
+        return bool(row["high_risk"])
+    if status == "unstable":
+        new = row["runs"]["candidate"]
+        return new["right"] < new["runs"] or (bool(row["high_risk"]) and bool(new["varies"]))
+    return False
+
+
 def review(spec: Any, *, candidate: str | None = None, root: Path | None = None,
            show_values: bool = False) -> dict[str, Any]:
     """Compare each reviewed decision. With routing tables, hold one dimension fixed at a time.
@@ -268,10 +314,20 @@ def review(spec: Any, *, candidate: str | None = None, root: Path | None = None,
         raise ValueError("supply at least one reviewed case")
     ids: set[str] = set()
     keys = {"id", "expected"} if candidate is not None else {"id", "expected", "current", "candidate"}
+    need = ("each case needs exactly " + ", ".join(sorted(keys))
+            + (" and optional arguments" if tools else "")
+            + (". Use current_runs or candidate_runs instead to give several runs" if tools and candidate is None
+               else ""))
     for case in cases:
-        if not isinstance(case, dict) or case.keys() - ({"arguments"} if tools else set()) != keys:
-            raise ValueError("each case needs exactly " + ", ".join(sorted(keys))
-                             + (" and optional arguments" if tools else ""))
+        if not isinstance(case, dict):
+            raise ValueError(need)
+        shape = set(case) - ({"arguments"} if tools else set())
+        if tools and candidate is None:
+            for side in SIDES:
+                if side + "_runs" in shape and side not in shape:
+                    shape = (shape - {side + "_runs"}) | {side}
+        if shape != keys:
+            raise ValueError(need)
         key = _token(case["id"], "case id")
         if key in ids:
             raise ValueError(f"duplicate case {key}")
@@ -285,17 +341,31 @@ def review(spec: Any, *, candidate: str | None = None, root: Path | None = None,
             for name in case["arguments"]:
                 _token(name, "argument name")
 
-    pairs = (_saved_pairs(root or records.default_root(), _token(candidate, "candidate"), job, ids, tools)
-             if candidate is not None else {c["id"]: (c["current"], c["candidate"]) for c in cases})
+    if candidate is not None:
+        saved = _saved_pairs(root or records.default_root(), _token(candidate, "candidate"), job, ids, tools)
+        pairs = {key: ([old], [new]) if tools else (old, new) for key, (old, new) in saved.items()}
+    elif tools:
+        pairs = {c["id"]: tuple(_runs(c[side + "_runs"], c["id"], side) if side + "_runs" in c else [c[side]]
+                                for side in SIDES) for c in cases}
+    else:
+        pairs = {c["id"]: (c["current"], c["candidate"]) for c in cases}
     rows = []
     for case in cases:
         key, expected = case["id"], case["expected"]
         changes: list[dict[str, Any]] = []
+        runs: dict[str, dict[str, Any]] = {}
         if tools:
-            (current, old_args), (combined, new_args) = (_tool_decision(calls, case) for calls in pairs[key])
+            results = {side: [_tool_decision(calls, case) for calls in attempts]
+                       for side, attempts in zip(SIDES, pairs[key])}
+            runs = {side: _summary(results[side], expected, ignore) for side in SIDES}
+            (current, old_args), (combined, new_args) = results["current"][0], results["candidate"][0]
+            if not all(map(_steady, runs.values())):
+                # Report the answer each model gave most often. The status says the runs disagree.
+                current, combined = (next(iter(runs[side]["decisions"])) for side in SIDES)
             output_only, rules_only = combined, current
             tool = _tool_name(combined)
-            if tool == _tool_name(current) and old_args is not None and new_args is not None:
+            if (all(map(_steady, runs.values())) and tool == _tool_name(current)
+                    and old_args is not None and new_args is not None):
                 changes = _changes(old_args, new_args, tool, ignore, show_values)
         else:
             old, new = (_label(output, field, key) for output in pairs[key])
@@ -308,6 +378,8 @@ def review(spec: Any, *, candidate: str | None = None, root: Path | None = None,
             status = "fix" if combined == expected else "unresolved"
         if status == "kept" and changes:
             status = "changed"
+        if runs and not all(map(_steady, runs.values())):
+            status = "unstable"
         row = {
             "id": key, "expected": expected, "current": current, "output_only": output_only,
             "rules_only": rules_only, "combined": combined, "status": status,
@@ -315,17 +387,24 @@ def review(spec: Any, *, candidate: str | None = None, root: Path | None = None,
         }
         if tools:
             row["changed_arguments"] = changes
-            row["high_risk"] = _tool_name(combined) in risky
+            row["high_risk"] = any(_tool_name(name) in risky for name in runs["candidate"]["decisions"])
+            if any(info["runs"] > 1 for info in runs.values()):
+                row["runs"] = runs
         rows.append(row)
-    # Only a tool review can see changed arguments, so a routing report keeps its four counts.
-    counts = {name: sum(row["status"] == name for row in rows) for name in STATUSES if tools or name != "changed"}
-    same = counts["kept"] + counts.get("changed", 0)
-    risky_changes = sum(row["status"] == "changed" and row["high_risk"] for row in rows)
+    # Only a tool review can see arguments and repeated runs, so a routing report keeps its four counts.
+    counts = {name: sum(row["status"] == name for row in rows) for name in STATUSES if tools or name not in TOOL_ONLY}
+
+    def right_every_time(row: dict[str, Any], side: str) -> bool:
+        if row["status"] == "unstable":
+            return row["runs"][side]["right"] == row["runs"][side]["runs"]
+        good = ("kept", "changed", "regression") if side == "current" else ("kept", "changed", "fix")
+        return row["status"] in good
+
     doc = {
         "schema": SCHEMA, "job": job, "decision": "tool" if tools else "route", "field": field, "cases": rows, "counts": counts,
-        "current_correct": same + counts["regression"],
-        "proposed_correct": same + counts["fix"],
-        "gate": "BLOCK" if counts["regression"] or counts["unresolved"] or risky_changes else "PASS",
+        "current_correct": sum(right_every_time(row, "current") for row in rows),
+        "proposed_correct": sum(right_every_time(row, "candidate") for row in rows),
+        "gate": "BLOCK" if any(_blocks(row) for row in rows) else "PASS",
     }
     if tools:
         doc.update(high_risk=sorted(risky), values_shown=show_values)
@@ -364,6 +443,14 @@ def render(doc: dict[str, Any]) -> str:
         if row["status"] == "changed":
             note = "  (high-risk tool, so this blocks)" if row["high_risk"] else ""
             lines.append(f'{row["id"]}  CHANGED  {row["combined"]}: {_change_words(changes)}{note}')
+        elif row["status"] == "unstable":
+            note = "  (this blocks)" if _blocks(row) else "  (does not block)"
+            lines.append(f'{row["id"]}  UNSTABLE  runs disagree  (expected {row["expected"]}){note}')
+            for side, label in (("current", "Current"), ("candidate", "New")):
+                info = row["runs"][side]
+                parts = [f"{name} in {n} of {info['runs']}" for name, n in info["decisions"].items()]
+                parts += [f"{name} varies" for name in info["varies"]]
+                lines.append(f"  {label}: {', '.join(parts)}")
         else:
             lines.append(f'{row["id"]}  {row["status"].upper()}  {row["current"]} -> {row["combined"]}'
                          f'  (expected {row["expected"]})')
@@ -382,7 +469,10 @@ def render(doc: dict[str, Any]) -> str:
                 "rules": "The new rules alone also fail.",
                 "either": "Either change alone also fails.",
             }[row["fails_with"]])
-    lines.append("    ".join(f"{v} {k}" for k, v in doc["counts"].items()))
+    shown = {k: v for k, v in doc["counts"].items() if v or k != "unstable"}
+    lines.append("    ".join(f"{v} {k}" for k, v in shown.items()))
+    if doc["counts"].get("unstable"):
+        lines.append("UNSTABLE: a model's own runs disagree. It blocks if the new model is ever wrong.")
     if doc["counts"].get("changed"):
         lines.append("CHANGED: same tool, different argument values. Only high_risk tools block.")
     if any(r.get("changed_arguments") for r in doc["cases"]) and not doc.get("values_shown"):

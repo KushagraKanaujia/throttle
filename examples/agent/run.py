@@ -2,6 +2,10 @@
 
 The tools are descriptions only. Nothing is executed. No keys or external requests.
 Writes a new directory without overwriting an earlier run.
+
+With --runs N, each model answers each request N times, with seeds 7, 8, 9 and so on.
+The review then holds current_runs and candidate_runs, and throttle impact marks a
+request unstable when a model's own answers disagree.
 """
 import argparse
 import json
@@ -71,27 +75,57 @@ def save(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def ask(model, request, options):
+    """One answer from a local model: the tool calls it made, as throttle impact reads them."""
+    answer = local("chat", {"model": model, "tools": TOOLS, "options": options, "stream": False,
+                            "messages": [{"role": "system", "content": SYSTEM},
+                                         {"role": "user", "content": request}]})
+    if not answer["done"] or answer.get("done_reason") != "stop":
+        raise ValueError("Incomplete answer")
+    return [{"name": call["function"]["name"], "arguments": call["function"]["arguments"]}
+            for call in answer["message"].get("tool_calls") or []]
+
+
+def run_options(runs, temperature):
+    """Options for each run. Run 1 keeps the recorded settings, later runs move the seed."""
+    return [dict(OPTIONS, temperature=temperature, seed=OPTIONS["seed"] + i) for i in range(runs)]
+
+
+def main(argv=None, answer=ask):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("directory", type=Path)
-    dest = parser.parse_args().directory
+    parser.add_argument("--runs", type=int, default=1, help="answers per model per request (default 1, at most 100)")
+    parser.add_argument("--temperature", type=float, default=0.0,
+                        help="sampling temperature (default 0; at 0 a local model usually repeats itself)")
+    cli = parser.parse_args(argv)
+    if not 1 <= cli.runs <= 100:
+        parser.error("--runs must be between 1 and 100")
+    dest = cli.directory
+    options = run_options(cli.runs, cli.temperature)
     dest.mkdir()
-    tags = {item["name"]: item["digest"] for item in local("tags")["models"]}
-    save(dest / "settings.json", {"ollama": local("version"), "models": {m: tags[m] for m in MODELS},
-                                  "system": SYSTEM, "tools": TOOLS, "options": OPTIONS,
-                                  "requests": {key: text for key, text, _, _ in CASES}})
+    if answer is ask:
+        tags = {item["name"]: item["digest"] for item in local("tags")["models"]}
+        server = {"ollama": local("version"), "models": {m: tags[m] for m in MODELS}}
+    else:
+        server = {"models": {m: None for m in MODELS}}
+    save(dest / "settings.json", dict(server, system=SYSTEM, tools=TOOLS,
+                                      options=options[0] if cli.runs == 1 else options,
+                                      requests={key: text for key, text, _, _ in CASES}))
     rows = [dict({"id": key, "expected": name}, **({"arguments": args} if args else {}))
             for key, _, name, args in CASES]
     for role, model in zip(("current", "candidate"), MODELS):
         for row, (key, request, _, _) in zip(rows, CASES):
-            answer = local("chat", {"model": model, "tools": TOOLS, "options": OPTIONS, "stream": False,
-                                    "messages": [{"role": "system", "content": SYSTEM},
-                                                 {"role": "user", "content": request}]})
-            if not answer["done"] or answer.get("done_reason") != "stop":
-                raise ValueError(f"Incomplete answer for {key}")
-            row[role] = [{"name": call["function"]["name"], "arguments": call["function"]["arguments"]}
-                         for call in answer["message"].get("tool_calls") or []]
-            print(role, key, json.dumps(row[role]), flush=True)
+            attempts = []
+            for number, opts in enumerate(options, 1):
+                try:
+                    attempts.append(answer(model, request, opts))
+                except ValueError:
+                    raise ValueError(f"Incomplete answer for {key}, run {number}") from None
+                print(role, key, *([f"run {number}"] if cli.runs > 1 else []), json.dumps(attempts[-1]), flush=True)
+            if cli.runs == 1:
+                row[role] = attempts[0]
+            else:
+                row[role + "_runs"] = attempts
     save(dest / "review.json", {"job": "support_agent.py::act", "decision": "tool", "cases": rows})
 
 

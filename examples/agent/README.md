@@ -42,3 +42,12 @@ throttle impact /tmp/agent-run-01/review.json
 ```
 
 That makes 40 local model calls. Hardware and model builds can change the answers, even at temperature zero with a fixed seed.
+
+One run can mislead. To ask each model each request three times:
+
+```sh
+python examples/agent/run.py /tmp/agent-run-02 --runs 3 --temperature 0.7
+throttle impact /tmp/agent-run-02/review.json
+```
+
+That makes 120 local model calls. Run 1 uses seed 7, run 2 seed 8, and so on. The review then holds `current_runs` and `candidate_runs`, and `throttle impact` marks a request **unstable** when a model's own answers disagree. At temperature 0 a local model usually gives the same answer every time, so raise it to see how steady the model is. We have not recorded a multi-run result for this example yet.

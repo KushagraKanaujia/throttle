@@ -27,18 +27,19 @@ from datetime import date
 from typing import Any, Mapping, Sequence
 
 from . import scan_page
-from .impact import NO_TOOL, SEVERAL_TOOLS
+from .impact import NO_TOOL, SEVERAL_TOOLS, _blocks
 
 _e = scan_page._e
 
 STATUS = {   # status -> (css class, short label, plain sentence)
     "regression": ("bad", "Now wrong", "Right before, wrong with the new model."),
     "unresolved": ("odd", "Still wrong", "Wrong before and after. A wrong baseline cannot pass."),
+    "unstable": ("odd", "Unstable", "A model's own runs disagree, so one run would mislead."),
     "changed": ("chg", "New arguments", "Same tool before and after, but some argument values changed."),
     "fix": ("good", "Now right", "Wrong before, right with the new model."),
     "kept": ("same", "Same", "Right before and after."),
 }
-ORDER = {"regression": 0, "unresolved": 1, "changed": 2, "fix": 3, "kept": 4}
+ORDER = {"regression": 0, "unresolved": 1, "unstable": 2, "changed": 3, "fix": 4, "kept": 5}
 
 
 def _tool_index(context: Mapping[str, Any]) -> dict[str, str]:
@@ -79,6 +80,16 @@ def _changes(row: Mapping[str, Any], values: bool) -> str:
             text = f'{c["name"]}: {old} → {new}'
         items.append(f"<li>{_e(text)}</li>")
     return f'<ul class="argchg">{"".join(items)}</ul>' if items else ""
+
+
+def _runs(row: Mapping[str, Any], side: str) -> str:
+    """For repeated runs: how often this model gave each answer, e.g. "2 of 3 runs"."""
+    info = (row.get("runs") or {}).get(side)
+    if not info or info["runs"] < 2:
+        return ""
+    parts = [f"{name} {n} of {info['runs']} runs" for name, n in info["decisions"].items()]
+    parts += [f"{name} varies" for name in info["varies"]]
+    return f'<span class="runs">{_e("; ".join(parts))}</span>'
 
 
 def _blocking_change(row: Mapping[str, Any]) -> bool:
@@ -150,6 +161,7 @@ def _score(doc: Mapping[str, Any], context: Mapping[str, Any]) -> str:
       </div>""")
     c = doc["counts"]
     parts = [(c.get("regression", 0), "now wrong", "bad"), (c.get("unresolved", 0), "still wrong", "odd"),
+             (c.get("unstable", 0), "unstable", "odd"),
              (c.get("changed", 0), "new arguments", "chg"), (c.get("fix", 0), "now right", "good"),
              (c.get("kept", 0), "unchanged", "same")]
     tally = "".join(f'<li class="{cls}"><strong>{v}</strong> {_e(t)}</li>' for v, t, cls in parts if v)
@@ -177,12 +189,12 @@ def _cases(doc: Mapping[str, Any], risky: set[str], requests: Mapping[str, str])
         <li class="case {cls}" data-status="{_e(r['status'])}">
           <div class="c-id"><code>{_e(r['id'])}</code></div>
           <div class="c-ask">{ask_html}<span class="exp">Right action: {_call(r['expected'], set())}</span></div>
-          <div class="c-cur"><span class="lab">Before</span>{_call(r['current'], set())}</div>
-          <div class="c-new"><span class="lab">After</span>{_call(r['combined'], risky if r['status'] in ('regression', 'changed') else set())}{_changes(r, values)}</div>
+          <div class="c-cur"><span class="lab">Before</span>{_call(r['current'], set())}{_runs(r, 'current')}</div>
+          <div class="c-new"><span class="lab">After</span>{_call(r['combined'], risky if r['status'] in ('regression', 'changed') else set())}{_changes(r, values)}{_runs(r, 'candidate')}</div>
           <div class="c-st"><span class="chip" title="{_e(why)}">{_e(label)}</span></div>
         </li>""")
     c = doc["counts"]
-    changed = c.get("regression", 0) + c.get("unresolved", 0) + c.get("changed", 0) + c.get("fix", 0)
+    changed = sum(c.get(k, 0) for k in ("regression", "unresolved", "unstable", "changed", "fix"))
     tabs = [("all", f"All {len(doc['cases'])}"), ("changed", f"Needs a look {changed}")]
     tab_html = "".join(
         f'<button type="button" class="tab" data-filter="{k}" aria-pressed="{"true" if k == "all" else "false"}">{_e(t)}</button>'
@@ -229,6 +241,9 @@ def _method(doc: Mapping[str, Any], context: Mapping[str, Any]) -> str:
                      "customer data, so check the page before you share it.")
     else:
         parts.append("Argument values never appear on this page, only the names of arguments that changed.")
+    if any(r.get("runs") for r in doc["cases"]):
+        parts.append("Some requests were answered more than once by each model. A request counts as right only "
+                     "if it was right in every run, and runs that disagree are marked unstable.")
     if context.get("note"):
         parts.append(str(context["note"]))
     if context.get("recorded"):
@@ -284,13 +299,16 @@ def _headline(doc: Mapping[str, Any], risky: set[str]) -> tuple[str, str]:
         return ("Safe to switch: the new model takes the right action on every request.",
                 f"All {n} requests were checked against the action a person marked as right.{more}")
     risky_moves = [r for r in doc["cases"] if _blocking_change(r)]
+    shaky = [r for r in doc["cases"] if r["status"] == "unstable" and _blocks(r)]
     if wrong:
         title = f"The new model takes the wrong action on {wrong} of {n} requests the current one got right."
     elif still:
         title = f"{still} of {n} requests are wrong before and after the change."
-    else:
+    elif risky_moves:
         title = (f"The new model sends different values to a high-risk tool on {len(risky_moves)} of {n} "
                  "requests.")
+    else:
+        title = f"The new model is not steady on {len(shaky)} of {n} requests: its own runs disagree."
     bad = [r for r in doc["cases"] if r["status"] == "regression"]
     worst = next((r for r in bad if _base(r["combined"]) in risky), None)
     lead = "Block this change until these are fixed."
@@ -304,6 +322,11 @@ def _headline(doc: Mapping[str, Any], risky: set[str]) -> tuple[str, str]:
     elif risky_moves:
         lead = (f"Same tool, but {_name_list(risky_moves)} changed. Block this change until you know your app "
                 "accepts the new values.")
+    if shaky and (wrong or still or risky_moves):
+        lead += f" On {len(shaky)} more, the new model's own runs disagree."
+    elif shaky:
+        lead = ("It takes the right action in some runs and not in others, so a single run would mislead. "
+                "Block this change until it is right every time.")
     return title, lead
 
 
@@ -438,6 +461,7 @@ _CSS = """
 .argchg { margin-top: 4px; font-size: .75rem; color: var(--soft); overflow-wrap: anywhere; }
 .side .argchg { margin-top: 10px; font: .875rem/1.4 var(--mono); color: #6A2A1B; }
 .case.chg .chip { background: #F4E3B5; color: #5C4300; }
+.runs { display: block; margin-top: 4px; font-size: .75rem; color: var(--soft); }
 .tally .chg strong { color: #5C4300; }
 
 .meters { display: grid; gap: 18px; max-width: 760px; }

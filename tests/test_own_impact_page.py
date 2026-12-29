@@ -152,3 +152,13 @@ def test_page_shows_values_only_with_the_opt_in() -> None:
     page = impact_page.render(hotel_doc(show_values=True), {}, today=TODAY)
     assert "new_date: &quot;March 21&quot; → &quot;2027-03-21&quot;" in page
     assert "made with --show-values" in page
+
+
+def test_unstable_runs_on_the_page() -> None:
+    cancel = [{"name": "cancel_booking", "arguments": {"booking_id": "B-512"}}]
+    keep = [{"name": "change_dates", "arguments": {"booking_id": "B-512"}}]
+    spec = {"job": "hotel.py::act", "decision": "tool", "cases": [{
+        "id": "HX4", "expected": "change_dates", "current_runs": [keep] * 3, "candidate_runs": [keep, cancel, keep]}]}
+    page = impact_page.render(impact.review(spec), {}, today=TODAY)
+    assert "The new model is not steady on 1 of 1 requests: its own runs disagree." in page
+    assert "change_dates 2 of 3 runs; cancel_booking 1 of 3 runs" in page and "Unstable" in page
