@@ -99,6 +99,7 @@ To skip writing the answers by hand, [capture your app's requests and replay the
 | --- | --- |
 | Did it pick the right tool, or the right route? | [`throttle impact`](docs/impact.md) |
 | Did the shape of the answer change? | [`throttle contract`](docs/contract.md) |
+| Can the agent act without touching anything real? | [`throttle sandbox`](docs/sandbox.md) |
 | Can this server handle tool calls at all? | [`throttle toolcheck`](docs/toolcheck.md) |
 | Are the written answers as good? | [`throttle eval`](docs/workflow.md#4-eval) |
 | Did a model change under the same name? | [`throttle drift`](docs/drift.md) |

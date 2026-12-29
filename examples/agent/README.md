@@ -51,3 +51,14 @@ throttle impact /tmp/agent-run-02/review.json
 ```
 
 That makes 120 local model calls. Run 1 uses seed 7, run 2 seed 8, and so on. The review then holds `current_runs` and `candidate_runs`, and `throttle impact` marks a request **unstable** when a model's own answers disagree. At temperature 0 a local model usually gives the same answer every time, so raise it to see how steady the model is. We have not recorded a multi-run result for this example yet.
+
+## Let the models act
+
+Add `--sandbox` to give each model fake tools and let it carry on after each call. Write tools such as `refund_order` and `cancel_subscription` are recorded and never executed. `search_help` returns the made-up help articles in [responses.json](responses.json).
+
+```sh
+python examples/agent/run.py /tmp/agent-run-03 --sandbox --responses examples/agent/responses.json
+throttle impact /tmp/agent-run-03/review.json
+```
+
+`calls.json` lists every call in order. `--tools`, `--cases` and `--models` swap in your own tools, requests and local models. See [docs/sandbox.md](../../docs/sandbox.md).

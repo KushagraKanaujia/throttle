@@ -397,6 +397,7 @@ class ParserAndPlanTests(unittest.TestCase):
             set(subparser_action.choices),
             {
                 "impact",
+                "sandbox",
                 "scan",
                 "plan",
                 "smoke",

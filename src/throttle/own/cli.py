@@ -22,6 +22,7 @@ from . import appfeed
 # command name -> module path. Order is the order shown in --help.
 STAGES: dict[str, str] = {
     "impact": "throttle.own.impact",
+    "sandbox": "throttle.own.sandbox",
     "scan": "throttle.own.scan_cost",
     "capture": "throttle.own.capture",
     "workloads": "throttle.own.workloads",
