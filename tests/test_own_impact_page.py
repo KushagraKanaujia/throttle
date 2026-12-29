@@ -122,3 +122,33 @@ def test_demo_context_ships_with_the_package() -> None:
     data = context()
     assert set(data["requests"]) == {c["id"] for c in json.loads(impact.DEMO.read_text())["cases"]}
     assert "cancel_subscription" in data["high_risk"]
+
+
+def hotel_doc(show_values=False, high_risk=()):
+    spec = {"job": "hotel.py::act", "decision": "tool", "high_risk": list(high_risk), "cases": [{
+        "id": "H01", "expected": "change_dates",
+        "current": [{"name": "change_dates", "arguments": {"new_date": "March 21"}}],
+        "candidate": [{"name": "change_dates", "arguments": {"new_date": "2027-03-21"}}]}]}
+    return impact.review(spec, show_values=show_values)
+
+
+def test_changed_arguments_show_names_not_values() -> None:
+    page = impact_page.render(hotel_doc(), {}, today=TODAY)
+    assert "new_date changed" in page and "New arguments" in page
+    assert "March 21" not in page and "2027-03-21" not in page
+    assert "Safe to switch" in page and "sends different argument values" in page
+    assert "Argument values never appear on this page" in page
+
+
+def test_changed_arguments_on_a_high_risk_tool_lead_the_page() -> None:
+    page = impact_page.render(hotel_doc(high_risk=["change_dates"]), {}, today=TODAY)
+    assert "Block this change" in page
+    assert "The new model sends different values to a high-risk tool on 1 of 1 requests." in page
+    assert "Same tool both times, but new_date changed." in page
+    assert "March 21" not in page
+
+
+def test_page_shows_values_only_with_the_opt_in() -> None:
+    page = impact_page.render(hotel_doc(show_values=True), {}, today=TODAY)
+    assert "new_date: &quot;March 21&quot; → &quot;2027-03-21&quot;" in page
+    assert "made with --show-values" in page

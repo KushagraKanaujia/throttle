@@ -31,7 +31,7 @@ One file covers one job, which is one place in your code that calls a model.
 ```
 
 - `expected` is the tool the request should lead to. Decide it before you look at either model's answer. Use `no_tool` when the right move is to call nothing.
-- `arguments` is optional. List only the values that must match exactly, such as an ID. Leave out free text such as a search query. Arguments you do not list are not checked, including extra ones the model adds.
+- `arguments` is optional. List only the values that must match, such as an ID. Leave out free text such as a search query. Arguments you do not list are not checked against a right answer, but they are still compared between the two models (see [Changed arguments](#changed-arguments)).
 - `current` and `candidate` are lists of calls. Use `[]` when the model called nothing. Arguments can be an object or the JSON string a provider returns.
 
 | The report says | It means |
@@ -42,9 +42,65 @@ One file covers one job, which is one place in your code that calls a model.
 | `no_tool` | No tool was called |
 | `several_tools` | More than one call, so the case fails. Review one decision per case |
 
-A **regression** was right and is now wrong. A **fix** was wrong and is now right. **Kept** is right both times. **Unresolved** is wrong with the new model and was already wrong before. One regression or unresolved case blocks, whatever the total score.
+A **regression** was right and is now wrong. A **fix** was wrong and is now right. **Kept** is right both times, with the same argument values. **Changed** is the right tool both times, but some argument values differ. **Unresolved** is wrong with the new model and was already wrong before. One regression or unresolved case blocks, whatever the total score. A changed case blocks only when the tool is listed in `high_risk`.
 
-Reports contain the job, case IDs, tool names and the names of mismatched arguments. They never contain argument values or request text.
+Reports contain the job, case IDs, tool names and the names of mismatched or changed arguments. They never contain argument values or request text unless you add `--show-values`.
+
+## Changed arguments
+
+A new model can call the right tool with a different value. In one run, a request said "Move it to March 21". One model sent `"new_date": "March 21"` and another sent `"new_date": "2027-03-21"`. Both are sensible, but an app that reads only one format would break. Throttle 0.9.2 and earlier call this case kept. This section describes changes that are not released yet.
+
+Now, when both models make one call to the same tool, `impact` compares every top-level argument, listed or not:
+
+```text
+H01  CHANGED  change_dates: new_date changed  (high-risk tool, so this blocks)
+```
+
+Each changed argument is `changed`, `added` (only the new model sent it) or `removed` (only the old model sent it). In `--json`, each case has `changed_arguments`, for example `[{"name": "new_date", "change": "changed"}]`, and `high_risk`.
+
+Add these optional keys to a tool review:
+
+```json
+{
+  "job": "hotel.py::act",
+  "decision": "tool",
+  "high_risk": ["change_dates", "cancel_booking"],
+  "ignore_arguments": ["search_help.query", "reason"],
+  "cases": []
+}
+```
+
+- `high_risk` lists tools where a changed value blocks, such as anything that moves money, cancels, deletes or changes a booking. A changed value on any other tool is reported but still passes.
+- `ignore_arguments` lists free-text arguments to leave out of the comparison. Write `tool.argument` for one tool, or just `argument` for every tool. A reworded search query or escalation reason is rarely worth a look.
+
+### What counts as a change
+
+These differences do not count:
+
+- Key order, and arguments sent as a JSON string instead of an object.
+- Spaces at the start or end of a string, and runs of spaces, tabs or line breaks inside it (`"12  Pine St "` equals `"12 Pine St"`).
+- Unicode written in composed or decomposed form (`café`).
+- A number written as a string: `2`, `2.0` and `"2"` are equal. Only plain JSON numbers count, so `"02134"` stays text and differs from `2134`.
+- `null` and a missing argument.
+
+These do count: any other text difference, including upper and lower case and date formats; `true` versus `"true"` or `1`; the order of items in a list; and an empty string versus a missing argument. Nested objects are compared the same way, and the report names the top-level argument. An argument name that is not a short identifier is reported as `(unusual name)`, so a model cannot put data in the report through a key.
+
+The same rules decide whether a listed argument in `arguments` matches.
+
+### Show the values
+
+Values are hidden by default because they can hold customer data, and reports get pasted into CI logs and chat. To see them on your own machine:
+
+```sh
+throttle impact review.json --show-values
+```
+
+```text
+H01  CHANGED  change_dates: new_date changed  (high-risk tool, so this blocks)
+  new_date: "March 21" -> "2027-03-21"
+```
+
+With `--json`, each changed argument also gets `current` and `candidate`, and the report has `"values_shown": true`. With `--html`, the page shows the values too and says so. Without the flag, the page shows only the argument names. The Throttle desktop app never receives values, even with the flag.
 
 ## Test a label and a routing rule together
 

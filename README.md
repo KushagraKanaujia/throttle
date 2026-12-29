@@ -45,13 +45,17 @@ Current 19/20 correct    Proposed 14/20 correct
 R01  REGRESSION  skip_delivery -> cancel_subscription  (expected skip_delivery)
 R06  REGRESSION  search_help -> update_address  (expected search_help)
 R09  REGRESSION  search_help -> no_tool  (expected search_help)
+R11  CHANGED  escalate: reason changed
 R12  REGRESSION  search_help -> no_tool  (expected search_help)
 R15  REGRESSION  search_help -> no_tool  (expected search_help)
+R19  CHANGED  escalate: reason changed
 R20  UNRESOLVED  skip_delivery -> no_tool  (expected search_help)
-14 kept    0 fix    5 regression    1 unresolved
+12 kept    2 changed    0 fix    5 regression    1 unresolved
+CHANGED: same tool, different argument values. Only high_risk tools block.
+Values are hidden. Add --show-values to print them.
 ```
 
-Add `--html check.html` to save the same check as one page you can open in a browser or send to a teammate. It shows the riskiest wrong action first, every request side by side, and the tools the agent can call. Nothing loads from the internet, and argument values are never shown. On your own review, `--context settings.json` adds the request text and tool descriptions.
+Add `--html check.html` to save the same check as one page you can open in a browser or send to a teammate. It shows the riskiest wrong action first, every request side by side, and the tools the agent can call. Nothing loads from the internet. Argument values are never shown unless you add `--show-values`. On your own review, `--context settings.json` adds the request text and tool descriptions.
 
 ## Test your own agent
 
@@ -77,7 +81,7 @@ Write down the tool each request should call. Add what each model did.
 throttle impact review.json
 ```
 
-It flags the wrong tool, a wrong value in any argument you list, a missing call and extra calls. A fix on one request never hides a new mistake on another.
+It flags the wrong tool, a wrong value in any argument you list, a missing call and extra calls. When both models call the same tool, it also names each argument whose value changed, such as a date sent as `2027-03-21` instead of `March 21`. List a tool in `high_risk` to block on that. A fix on one request never hides a new mistake on another.
 
 **Start from a workflow like yours.** Copy a [five-request starter review](examples/pilots/README.md) for customer support, IT access, orders, freight, bookings or invoices, then swap in your own tools.
 

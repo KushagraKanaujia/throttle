@@ -10,6 +10,8 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +26,10 @@ SEVERAL_TOOLS = "several_tools"    # never matches: one reviewed decision per ca
 _RESERVED = {NO_TOOL, SEVERAL_TOOLS}
 _RAW_CALL = re.compile(r"<\|?(?:tool_call|function_call|python_tag)|\[TOOL_CALLS\]", re.IGNORECASE)
 _TOKEN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./:@+#-]{0,159}")
+# A string counts as a number only in plain JSON form, so "02134" stays text.
+_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+STATUSES = ("kept", "changed", "fix", "regression", "unresolved")
+ODD_NAME = "(unusual name)"        # an argument name that is not a short identifier
 
 
 def _token(value: Any, name: str) -> str:
@@ -73,15 +79,58 @@ def _arguments(value: Any) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def _canon(value: Any) -> Any:
+    """The form two argument values are compared in. See docs/impact.md, "What counts as a change".
+
+    Key order, spaces at the ends, repeated spaces, Unicode composition and a
+    number written as a string do not count. A null value counts as missing.
+    Case, list order, true versus "true" and any other text difference do count.
+    """
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return ("number", Decimal(str(value)))
+    if isinstance(value, str):
+        text = " ".join(unicodedata.normalize("NFC", value).split())
+        if len(text) <= 400 and _NUMBER.fullmatch(text):
+            try:
+                return ("number", Decimal(text))
+            except InvalidOperation:   # pragma: no cover - the pattern only admits valid numbers
+                return text
+        return text
+    if isinstance(value, list):
+        return [_canon(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _canon(item) for key, item in value.items() if item is not None}
+    return value
+
+
 def _same(left: Any, right: Any) -> bool:
-    """Equal as JSON: 1 equals 1.0, and neither equals true."""
-    if isinstance(left, bool) or isinstance(right, bool):
-        return left is right
-    if isinstance(left, dict) and isinstance(right, dict):
-        return left.keys() == right.keys() and all(_same(left[key], right[key]) for key in left)
-    if isinstance(left, list) and isinstance(right, list):
-        return len(left) == len(right) and all(map(_same, left, right))
-    return left == right
+    """Equal once harmless differences are removed: 1 equals 1.0 and "1", and neither equals true."""
+    return _canon(left) == _canon(right)
+
+
+def _arg_name(name: str) -> str:
+    return name if _TOKEN.fullmatch(name) else ODD_NAME
+
+
+def _changes(old: dict[str, Any], new: dict[str, Any], tool: str, ignore: set[str],
+             show_values: bool) -> list[dict[str, Any]]:
+    """Name each top-level argument whose value differs. Values only with show_values."""
+    out = []
+    for name in sorted(set(old) | set(new)):
+        if name in ignore or f"{tool}.{name}" in ignore:
+            continue
+        before, after = old.get(name), new.get(name)
+        if _same(before, after):
+            continue
+        change = "added" if before is None else "removed" if after is None else "changed"
+        row: dict[str, Any] = {"name": _arg_name(name), "change": change}
+        if show_values:
+            row.update({side: value for side, value in (("current", before), ("candidate", after))
+                        if value is not None})
+        out.append(row)
+    return out
 
 
 def _saved_calls(calls: list[dict[str, Any]], text: str | None, finish: str | None, key: str) -> list[dict[str, Any]]:
@@ -97,26 +146,39 @@ def _saved_calls(calls: list[dict[str, Any]], text: str | None, finish: str | No
     return calls
 
 
-def _tool_decision(calls: Any, case: dict[str, Any]) -> str:
-    """Name the tool one answer called. Argument values never reach the report."""
+def _tool_decision(calls: Any, case: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    """Name the tool one answer called, plus its arguments when it made one readable call.
+
+    Argument values never reach the report unless the caller asks for them.
+    """
     key = case["id"]
     if not isinstance(calls, list) or any(not isinstance(call, dict) or "name" not in call for call in calls):
         raise ValueError(f"{key} needs a list of tool calls, each with a name")
     if not calls:
-        return NO_TOOL
+        return NO_TOOL, None
     names = [_token(call["name"], "tool name") for call in calls]
     if _RESERVED & set(names):
         raise ValueError(f"{key} calls a tool with a reserved name")
     if len(calls) > 1:
-        return SEVERAL_TOOLS
-    if names[0] != case["expected"]:
-        return names[0]
+        return SEVERAL_TOOLS, None
     actual = _arguments(calls[0].get("arguments", {}))
+    if names[0] != case["expected"]:
+        return names[0], actual
     if actual is None:
-        return f"{names[0]}(unreadable arguments)"
-    wrong = [name for name, value in case.get("arguments", {}).items()
-             if name not in actual or not _same(actual[name], value)]
-    return f"{names[0]}(wrong {', '.join(wrong)})" if wrong else names[0]
+        return f"{names[0]}(unreadable arguments)", None
+    wrong = [name for name, value in case.get("arguments", {}).items() if not _same(actual.get(name), value)]
+    return (f"{names[0]}(wrong {', '.join(wrong)})" if wrong else names[0]), actual
+
+
+def _tool_name(decision: str) -> str:
+    """skip_delivery(wrong delivery_id) -> skip_delivery."""
+    return decision.split("(", 1)[0]
+
+
+def _names(value: Any, what: str) -> set[str]:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"{what} must be a list of names")
+    return {_token(item, what) for item in value}
 
 
 def _saved_pairs(root: Path, candidate: str, job: str, ids: set[str],
@@ -175,18 +237,28 @@ def _diagnose(output_only: str, rules_only: str, expected: str) -> str:
     return "either"
 
 
-def review(spec: Any, *, candidate: str | None = None, root: Path | None = None) -> dict[str, Any]:
-    """Compare each reviewed decision. With routing tables, hold one dimension fixed at a time."""
+def review(spec: Any, *, candidate: str | None = None, root: Path | None = None,
+           show_values: bool = False) -> dict[str, Any]:
+    """Compare each reviewed decision. With routing tables, hold one dimension fixed at a time.
+
+    In a tool review, a case where both models call the same tool also lists the
+    arguments whose values changed. Values are copied only with ``show_values``.
+    """
     tools = isinstance(spec, dict) and "decision" in spec
-    allowed = {"job", "decision", "cases"} if tools else {"job", "field", "routes", "proposed_routes", "cases"}
+    allowed = ({"job", "decision", "cases", "high_risk", "ignore_arguments"} if tools
+               else {"job", "field", "routes", "proposed_routes", "cases"})
     if not isinstance(spec, dict) or set(spec) - allowed:
         raise ValueError('expected a review object with job and cases, plus either "decision": "tool" '
-                         "or field, routes and optional proposed_routes")
+                         "(and optional high_risk and ignore_arguments) or field, routes and optional proposed_routes")
     job = _token(spec.get("job"), "job")
     field, routes, proposed = None, {}, {}
+    risky: set[str] = set()
+    ignore: set[str] = set()
     if tools:
         if spec["decision"] != "tool":
             raise ValueError('decision must be "tool"')
+        risky = _names(spec.get("high_risk", []), "high_risk")
+        ignore = _names(spec.get("ignore_arguments", []), "ignore_arguments")
     else:
         field = _token(spec.get("field"), "field")
         routes = _routes(spec.get("routes"))
@@ -218,9 +290,13 @@ def review(spec: Any, *, candidate: str | None = None, root: Path | None = None)
     rows = []
     for case in cases:
         key, expected = case["id"], case["expected"]
+        changes: list[dict[str, Any]] = []
         if tools:
-            current, combined = (_tool_decision(calls, case) for calls in pairs[key])
+            (current, old_args), (combined, new_args) = (_tool_decision(calls, case) for calls in pairs[key])
             output_only, rules_only = combined, current
+            tool = _tool_name(combined)
+            if tool == _tool_name(current) and old_args is not None and new_args is not None:
+                changes = _changes(old_args, new_args, tool, ignore, show_values)
         else:
             old, new = (_label(output, field, key) for output in pairs[key])
             if any(label not in table for table in (routes, proposed) for label in (old, new)):
@@ -230,19 +306,48 @@ def review(spec: Any, *, candidate: str | None = None, root: Path | None = None)
             status = "kept" if combined == expected else "regression"
         else:
             status = "fix" if combined == expected else "unresolved"
-        rows.append({
+        if status == "kept" and changes:
+            status = "changed"
+        row = {
             "id": key, "expected": expected, "current": current, "output_only": output_only,
             "rules_only": rules_only, "combined": combined, "status": status,
             "fails_with": _diagnose(output_only, rules_only, expected) if status == "regression" else None,
-        })
-    counts = {name: sum(row["status"] == name for row in rows)
-              for name in ("kept", "fix", "regression", "unresolved")}
-    return {
+        }
+        if tools:
+            row["changed_arguments"] = changes
+            row["high_risk"] = _tool_name(combined) in risky
+        rows.append(row)
+    # Only a tool review can see changed arguments, so a routing report keeps its four counts.
+    counts = {name: sum(row["status"] == name for row in rows) for name in STATUSES if tools or name != "changed"}
+    same = counts["kept"] + counts.get("changed", 0)
+    risky_changes = sum(row["status"] == "changed" and row["high_risk"] for row in rows)
+    doc = {
         "schema": SCHEMA, "job": job, "decision": "tool" if tools else "route", "field": field, "cases": rows, "counts": counts,
-        "current_correct": counts["kept"] + counts["regression"],
-        "proposed_correct": counts["kept"] + counts["fix"],
-        "gate": "BLOCK" if counts["regression"] or counts["unresolved"] else "PASS",
+        "current_correct": same + counts["regression"],
+        "proposed_correct": same + counts["fix"],
+        "gate": "BLOCK" if counts["regression"] or counts["unresolved"] or risky_changes else "PASS",
     }
+    if tools:
+        doc.update(high_risk=sorted(risky), values_shown=show_values)
+    return doc
+
+
+def without_values(doc: dict[str, Any]) -> dict[str, Any]:
+    """The report with every argument value taken out, for anything saved outside the terminal."""
+    if not doc.get("values_shown"):
+        return doc
+    rows = [dict(row, changed_arguments=[{"name": c["name"], "change": c["change"]} for c in row["changed_arguments"]])
+            for row in doc["cases"]]
+    return dict(doc, cases=rows, values_shown=False)
+
+
+def _value(value: Any) -> str:
+    text = json.dumps(value, sort_keys=True)   # escapes line breaks and control characters
+    return text if len(text) <= 120 else text[:117] + "..."
+
+
+def _change_words(changes: list[dict[str, Any]]) -> str:
+    return ", ".join(f'{c["name"]} {c["change"]}' for c in changes)
 
 
 def render(doc: dict[str, Any]) -> str:
@@ -253,10 +358,22 @@ def render(doc: dict[str, Any]) -> str:
         "",
     ]
     for row in doc["cases"]:
+        changes = row.get("changed_arguments") or []
         if row["status"] == "kept":
             continue
-        lines.append(f'{row["id"]}  {row["status"].upper()}  {row["current"]} -> {row["combined"]}'
-                     f'  (expected {row["expected"]})')
+        if row["status"] == "changed":
+            note = "  (high-risk tool, so this blocks)" if row["high_risk"] else ""
+            lines.append(f'{row["id"]}  CHANGED  {row["combined"]}: {_change_words(changes)}{note}')
+        else:
+            lines.append(f'{row["id"]}  {row["status"].upper()}  {row["current"]} -> {row["combined"]}'
+                         f'  (expected {row["expected"]})')
+            if changes:
+                lines.append(f"  Arguments: {_change_words(changes)}")
+        if doc.get("values_shown"):
+            for c in changes:
+                old = _value(c["current"]) if "current" in c else "(missing)"
+                new = _value(c["candidate"]) if "candidate" in c else "(missing)"
+                lines.append(f'  {c["name"]}: {old} -> {new}')
         if row["fails_with"] and doc["decision"] == "route":
             lines.append(f'  New output alone: {row["output_only"]}    New rules alone: {row["rules_only"]}')
             lines.append("  " + {
@@ -266,6 +383,10 @@ def render(doc: dict[str, Any]) -> str:
                 "either": "Either change alone also fails.",
             }[row["fails_with"]])
     lines.append("    ".join(f"{v} {k}" for k, v in doc["counts"].items()))
+    if doc["counts"].get("changed"):
+        lines.append("CHANGED: same tool, different argument values. Only high_risk tools block.")
+    if any(r.get("changed_arguments") for r in doc["cases"]) and not doc.get("values_shown"):
+        lines.append("Values are hidden. Add --show-values to print them.")
     return "\n".join(lines)
 
 
@@ -309,6 +430,9 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
                         help=f"also save the check as one page to open in a browser (default: {HTML_DEFAULT})")
     parser.add_argument("--context", type=Path, default=None, metavar="FILE",
                         help="JSON with request text, tools, model names and high_risk tools, for the page")
+    parser.add_argument("--show-values", action="store_true",
+                        help="print the old and new value of each changed argument (hidden by default; "
+                             "they can hold customer data)")
 
 
 def handle(args: argparse.Namespace) -> int:
@@ -322,14 +446,16 @@ def handle(args: argparse.Namespace) -> int:
         if args.example:
             print(json.dumps(spec, indent=2))
             return 0
-        doc = review(spec, candidate=args.candidate, root=args.dir.expanduser() if args.dir else None)
+        doc = review(spec, candidate=args.candidate, root=args.dir.expanduser() if args.dir else None,
+                     show_values=args.show_values)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, IndexError) as exc:
         # Never put a captured answer, prompt, or arbitrary file content in a log.
         message = str(exc) if type(exc) is ValueError else "check file access and JSON in the review and saved answers"
         print(f"throttle impact: {message}", file=sys.stderr)
         return 2
     doc["demo"] = args.demo
-    args.app = {"result": doc, "source": args.file.name if args.file else None}
+    # The desktop app never receives argument values, even with --show-values.
+    args.app = {"result": without_values(doc), "source": args.file.name if args.file else None}
     if args.json:
         print(json.dumps(doc, indent=2))
     else:

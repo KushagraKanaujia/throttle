@@ -6,7 +6,9 @@ One self-contained page, in the same visual system as ``throttle scan --html``
 text, the tool descriptions, the model names and which tools are high risk.
 
 Like the terminal report, it never shows argument values: only the tool each
-model called. Request text appears only when the context file supplies it.
+model called and the names of arguments whose values changed. Values appear
+only when the report was made with ``--show-values``. Request text appears only
+when the context file supplies it.
 
 Top to bottom:
 
@@ -20,6 +22,7 @@ Top to bottom:
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from typing import Any, Mapping, Sequence
 
@@ -31,10 +34,11 @@ _e = scan_page._e
 STATUS = {   # status -> (css class, short label, plain sentence)
     "regression": ("bad", "Now wrong", "Right before, wrong with the new model."),
     "unresolved": ("odd", "Still wrong", "Wrong before and after. A wrong baseline cannot pass."),
+    "changed": ("chg", "New arguments", "Same tool before and after, but some argument values changed."),
     "fix": ("good", "Now right", "Wrong before, right with the new model."),
     "kept": ("same", "Same", "Right before and after."),
 }
-ORDER = {"regression": 0, "unresolved": 1, "fix": 2, "kept": 3}
+ORDER = {"regression": 0, "unresolved": 1, "changed": 2, "fix": 3, "kept": 4}
 
 
 def _tool_index(context: Mapping[str, Any]) -> dict[str, str]:
@@ -64,6 +68,23 @@ def _call(decision: str, risky: set[str]) -> str:
     return f"<code>{_e(name)}</code>{extra}{flag}"
 
 
+def _changes(row: Mapping[str, Any], values: bool) -> str:
+    """The changed argument names, and with ``--show-values`` their old and new values."""
+    items = []
+    for c in row.get("changed_arguments") or []:
+        text = f'{c["name"]} {c["change"]}'
+        if values:
+            old = json.dumps(c["current"]) if "current" in c else "missing"
+            new = json.dumps(c["candidate"]) if "candidate" in c else "missing"
+            text = f'{c["name"]}: {old} → {new}'
+        items.append(f"<li>{_e(text)}</li>")
+    return f'<ul class="argchg">{"".join(items)}</ul>' if items else ""
+
+
+def _blocking_change(row: Mapping[str, Any]) -> bool:
+    return row["status"] == "changed" and bool(row.get("high_risk"))
+
+
 def _describe(decision: str, tools: Mapping[str, str]) -> str:
     if decision == NO_TOOL:
         return "Called no tool, so the request was not handled."
@@ -78,9 +99,10 @@ def _describe(decision: str, tools: Mapping[str, str]) -> str:
 def _spotlight(doc: Mapping[str, Any], context: Mapping[str, Any], risky: set[str],
                tools: Mapping[str, str], requests: Mapping[str, str]) -> str:
     bad = [r for r in doc["cases"] if r["status"] == "regression"]
-    if not bad:
+    moved = [r for r in doc["cases"] if _blocking_change(r)]
+    if not bad and not moved:
         return ""
-    worst = next((r for r in bad if _base(r["combined"]) in risky), bad[0])
+    worst = next((r for r in bad if _base(r["combined"]) in risky), bad[0]) if bad else moved[0]
     ask = requests.get(worst["id"])
     bubble = (f'<figure class="ask"><figcaption>{_e(worst["id"])} · the customer asked</figcaption>'
               f'<blockquote>“{_e(ask)}”</blockquote></figure>') if ask else ""
@@ -88,6 +110,12 @@ def _spotlight(doc: Mapping[str, Any], context: Mapping[str, Any], risky: set[st
     new = context.get("candidate_model") or "New model"
     caught = ("Both calls name a real tool. A schema check passes this one. Throttle catches it because "
               "it checks which action the agent took, not whether the call is well formed.")
+    values = bool(doc.get("values_shown"))
+    if worst["status"] == "changed":
+        names = ", ".join(c["name"] for c in worst["changed_arguments"])
+        caught = (f"Same tool both times, but {names} changed. A check on the tool name alone calls this "
+                  "unchanged. Make sure your app accepts the new values before you switch.")
+    extra = _changes(worst, values) if worst["status"] == "changed" else ""
     return f"""
   <section class="spot" aria-labelledby="spot">
     <h2 id="spot" class="sr">The worst change</h2>
@@ -102,7 +130,7 @@ def _spotlight(doc: Mapping[str, Any], context: Mapping[str, Any], risky: set[st
       <div class="side bad">
         <p class="who"><span class="dot"></span>{_e(new)}</p>
         <p class="tool">{_call(worst["combined"], risky)}</p>
-        <p class="does">{_e(_describe(worst["combined"], tools))}</p>
+        <p class="does">{_e(_describe(worst["combined"], tools))}</p>{extra}
       </div>
     </div>
     <p class="caught">{_e(caught)}</p>
@@ -122,14 +150,15 @@ def _score(doc: Mapping[str, Any], context: Mapping[str, Any]) -> str:
       </div>""")
     c = doc["counts"]
     parts = [(c.get("regression", 0), "now wrong", "bad"), (c.get("unresolved", 0), "still wrong", "odd"),
-             (c.get("fix", 0), "now right", "good"), (c.get("kept", 0), "unchanged", "same")]
+             (c.get("changed", 0), "new arguments", "chg"), (c.get("fix", 0), "now right", "good"),
+             (c.get("kept", 0), "unchanged", "same")]
     tally = "".join(f'<li class="{cls}"><strong>{v}</strong> {_e(t)}</li>' for v, t, cls in parts if v)
     return f"""
   <section class="block" aria-labelledby="score">
     <div class="head">
       <h2 id="score">Right answers, before and after</h2>
-      <p>Each request has the action a person marked as right. A change passes only if no request gets worse
-      and none stays wrong.</p>
+      <p>Each request has the action a person marked as right. A change passes only if no request gets worse,
+      none stays wrong and no high-risk tool gets new argument values.</p>
     </div>
     <div class="meters">{''.join(rows)}
     </div>
@@ -139,7 +168,8 @@ def _score(doc: Mapping[str, Any], context: Mapping[str, Any]) -> str:
 
 def _cases(doc: Mapping[str, Any], risky: set[str], requests: Mapping[str, str]) -> str:
     rows = []
-    for r in sorted(doc["cases"], key=lambda r: (ORDER.get(r["status"], 9), r["id"])):
+    values = bool(doc.get("values_shown"))
+    for r in sorted(doc["cases"], key=lambda r: (ORDER.get(r["status"], 9), not _blocking_change(r), r["id"])):
         cls, label, why = STATUS.get(r["status"], ("same", r["status"], ""))
         ask = requests.get(r["id"])
         ask_html = f'<span class="q">{_e(ask)}</span>' if ask else ""
@@ -148,11 +178,11 @@ def _cases(doc: Mapping[str, Any], risky: set[str], requests: Mapping[str, str])
           <div class="c-id"><code>{_e(r['id'])}</code></div>
           <div class="c-ask">{ask_html}<span class="exp">Right action: {_call(r['expected'], set())}</span></div>
           <div class="c-cur"><span class="lab">Before</span>{_call(r['current'], set())}</div>
-          <div class="c-new"><span class="lab">After</span>{_call(r['combined'], risky if r['status'] == 'regression' else set())}</div>
+          <div class="c-new"><span class="lab">After</span>{_call(r['combined'], risky if r['status'] in ('regression', 'changed') else set())}{_changes(r, values)}</div>
           <div class="c-st"><span class="chip" title="{_e(why)}">{_e(label)}</span></div>
         </li>""")
     c = doc["counts"]
-    changed = c.get("regression", 0) + c.get("unresolved", 0) + c.get("fix", 0)
+    changed = c.get("regression", 0) + c.get("unresolved", 0) + c.get("changed", 0) + c.get("fix", 0)
     tabs = [("all", f"All {len(doc['cases'])}"), ("changed", f"Needs a look {changed}")]
     tab_html = "".join(
         f'<button type="button" class="tab" data-filter="{k}" aria-pressed="{"true" if k == "all" else "false"}">{_e(t)}</button>'
@@ -192,8 +222,13 @@ def _tools(tools: Mapping[str, str], risky: set[str]) -> str:
 
 def _method(doc: Mapping[str, Any], context: Mapping[str, Any]) -> str:
     parts = ["Throttle compares the tool each model called with the action a person marked as right for that "
-             "request. It reads a saved review. It calls no model and runs no tool, and argument values never "
-             "appear on this page."]
+             "request. When both models call the same tool, it also compares their argument values. It reads a "
+             "saved review and calls no model and runs no tool."]
+    if doc.get("values_shown"):
+        parts.append("This page shows argument values because it was made with --show-values. They can hold "
+                     "customer data, so check the page before you share it.")
+    else:
+        parts.append("Argument values never appear on this page, only the names of arguments that changed.")
     if context.get("note"):
         parts.append(str(context["note"]))
     if context.get("recorded"):
@@ -229,20 +264,33 @@ def _try(demo: bool) -> str:
   </section>"""
 
 
+def _name_list(rows: Sequence[Mapping[str, Any]]) -> str:
+    names = sorted({c["name"] for r in rows for c in r.get("changed_arguments") or []})
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def _headline(doc: Mapping[str, Any], risky: set[str]) -> tuple[str, str]:
     n = len(doc["cases"])
     c = doc["counts"]
     wrong = c.get("regression", 0)
     still = c.get("unresolved", 0)
+    moved = c.get("changed", 0)
     if doc["gate"] == "PASS":
         fixed = c.get("fix", 0)
         more = f" It also gets {fixed} more right." if fixed else ""
+        if moved:
+            more += (f" On {moved} {'request' if moved == 1 else 'requests'} it sends different argument values"
+                     " to the same tool. Check that your app accepts them.")
         return ("Safe to switch: the new model takes the right action on every request.",
                 f"All {n} requests were checked against the action a person marked as right.{more}")
+    risky_moves = [r for r in doc["cases"] if _blocking_change(r)]
     if wrong:
         title = f"The new model takes the wrong action on {wrong} of {n} requests the current one got right."
-    else:
+    elif still:
         title = f"{still} of {n} requests are wrong before and after the change."
+    else:
+        title = (f"The new model sends different values to a high-risk tool on {len(risky_moves)} of {n} "
+                 "requests.")
     bad = [r for r in doc["cases"] if r["status"] == "regression"]
     worst = next((r for r in bad if _base(r["combined"]) in risky), None)
     lead = "Block this change until these are fixed."
@@ -250,6 +298,12 @@ def _headline(doc: Mapping[str, Any], risky: set[str]) -> tuple[str, str]:
         lead = f"One of them is a high-risk action, {_base(worst['combined'])}. {lead}"
     if still:
         lead += f" {still} more {'is' if still == 1 else 'are'} wrong with both models."
+    if risky_moves and (wrong or still):
+        lead += (f" {len(risky_moves)} more {'sends' if len(risky_moves) == 1 else 'send'} new argument values"
+                 " to a high-risk tool.")
+    elif risky_moves:
+        lead = (f"Same tool, but {_name_list(risky_moves)} changed. Block this change until you know your app "
+                "accepts the new values.")
     return title, lead
 
 
@@ -259,7 +313,7 @@ def render(doc: Mapping[str, Any], context: Mapping[str, Any] | None = None, *,
     context = context or {}
     today = today or date.today()
     tools = _tool_index(context)
-    risky = {t for t in context.get("high_risk") or [] if isinstance(t, str)}
+    risky = {t for t in [*(context.get("high_risk") or []), *(doc.get("high_risk") or [])] if isinstance(t, str)}
     requests = {str(k): str(v) for k, v in (context.get("requests") or {}).items()}
     title, lead = _headline(doc, risky)
     gate = doc["gate"]
@@ -381,6 +435,10 @@ _CSS = """
 .side .risk { font-size: .75rem; vertical-align: 4px; }
 .none { color: var(--soft); font-style: italic; }
 .argnote { display: block; font-size: .75rem; color: var(--red-ink); }
+.argchg { margin-top: 4px; font-size: .75rem; color: var(--soft); overflow-wrap: anywhere; }
+.side .argchg { margin-top: 10px; font: .875rem/1.4 var(--mono); color: #6A2A1B; }
+.case.chg .chip { background: #F4E3B5; color: #5C4300; }
+.tally .chg strong { color: #5C4300; }
 
 .meters { display: grid; gap: 18px; max-width: 760px; }
 .meter p { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; }

@@ -5,8 +5,13 @@ All notable changes to Throttle will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- `throttle impact --html` saves the agent check as one page: the verdict, the riskiest wrong action, how often each model picked the right tool, and every request side by side. Add `--context` with your settings file to show the request text and tool descriptions. Argument values are never shown.
+- `throttle impact` compares the argument values when both models call the same tool. A date sent as `2027-03-21` instead of `March 21` used to count as kept. Now the case is **changed** and the report names the argument (`new_date changed`, `user_id added`). Key order, extra spaces, `2` versus `"2"` and `null` versus missing do not count. A changed value blocks only on tools you list in the review's new `high_risk` key, and `ignore_arguments` leaves free text such as search queries out. Values stay hidden. `--show-values` prints the old and new values in the terminal, `--json` and `--html`. See [Changed arguments](docs/impact.md#changed-arguments).
+- `throttle impact --html` saves the agent check as one page: the verdict, the riskiest wrong action, how often each model picked the right tool, and every request side by side. Add `--context` with your settings file to show the request text and tool descriptions. Argument values are shown only with `--show-values`.
 - `throttle scan --html` saves the scan as one page to open in a browser or send to a teammate: a shutdown calendar with the days left, the settings the new model rejects, what each call costs with cheaper models to test, and the commands to prove a switch. Fonts and logo are built in, so nothing loads from the internet.
+
+### Changed
+- In a tool review, the listed `arguments` now match through the same harmless differences: `" B-512"` matches `"B-512"` and `"2"` matches `2`. They used to need an exact match.
+- Tool review reports have a fifth count, `changed`, and each case has `changed_arguments` and `high_risk`. Routing reports are unchanged.
 
 ## [0.9.2] - 2026-12-19
 
